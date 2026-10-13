@@ -9,7 +9,7 @@ import {
   FiArrowRight, FiRefreshCw, FiMessageSquare, FiInbox,
   FiEye, FiCopy, FiAtSign, FiSearch, FiLock, FiUnlock,
   FiPackage, FiStar, FiChevronDown, FiChevronUp,
-  FiDollarSign, FiCreditCard, FiZap
+  FiDollarSign, FiCreditCard, FiZap, FiGift
 } from 'react-icons/fi';
 import { authApis } from '../services/allApis';
 import registerApi from '../services/RegisterApi';
@@ -22,6 +22,10 @@ import { toast } from 'react-toastify';
 import enquiryApi from '../services/EnquiryApi';
 
 const DEFAULT_FREE_LIMIT = 5;
+
+// ✅ Sentinel value matching admin side
+const FREE_PLAN_ID = '__free__';
+const FREE_PLAN_NAME = 'Free';
 
 const Dashboard = () => {
   // ============ BASIC STATE ============
@@ -43,12 +47,7 @@ const Dashboard = () => {
   const [lockedEnquiries, setLockedEnquiries] = useState([]);
   const [enquiriesLoading, setEnquiriesLoading] = useState(false);
   const [enquiryStats, setEnquiryStats] = useState({
-    total: 0,
-    visible: 0,
-    locked: 0,
-    pending: 0,
-    responded: 0,
-    closed: 0
+    total: 0, visible: 0, locked: 0, pending: 0, responded: 0, closed: 0
   });
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
   const [showEnquiryDetail, setShowEnquiryDetail] = useState(false);
@@ -69,8 +68,14 @@ const Dashboard = () => {
     lastUpdatedAt: null
   });
 
-  // ✅ Plan state
-  const [assignedPlan, setAssignedPlan] = useState(null);
+  // ✅ Plan state — always object (never null) so UI is consistent
+  // { id, name, price, isFree }
+  const [assignedPlan, setAssignedPlan] = useState({
+    id: FREE_PLAN_ID,
+    name: FREE_PLAN_NAME,
+    price: 0,
+    isFree: true,
+  });
 
   const navigate = useNavigate();
 
@@ -122,6 +127,33 @@ const Dashboard = () => {
     }
   };
 
+  // ✅ Resolve plan object from limit data
+  const resolveAssignedPlan = (limitData) => {
+    const { planId, planName, planPrice } = limitData || {};
+
+    // Free plan — either sentinel ID or no plan
+    if (
+      !planId && !planName ||
+      planId === FREE_PLAN_ID ||
+      (planName && planName.toLowerCase() === FREE_PLAN_NAME.toLowerCase())
+    ) {
+      return {
+        id: FREE_PLAN_ID,
+        name: FREE_PLAN_NAME,
+        price: 0,
+        isFree: true,
+      };
+    }
+
+    // Paid plan
+    return {
+      id: planId || null,
+      name: planName || 'Custom Plan',
+      price: planPrice || null,
+      isFree: false,
+    };
+  };
+
   // ============ FETCH INSTITUTION LIMIT ============
   const fetchInstitutionLimit = async () => {
     const id = institutionId || localStorage.getItem('institutionId');
@@ -144,17 +176,7 @@ const Dashboard = () => {
 
         console.log('✅ Fetched limit:', limitData);
         setInstitutionLimit(limitData);
-
-        // ✅ Set assigned plan
-        if (limitData.planId || limitData.planName) {
-          setAssignedPlan({
-            id: limitData.planId,
-            name: limitData.planName,
-            price: limitData.planPrice
-          });
-        } else {
-          setAssignedPlan(null);
-        }
+        setAssignedPlan(resolveAssignedPlan(limitData));
 
         return limitData;
       }
@@ -175,16 +197,7 @@ const Dashboard = () => {
       };
 
       setInstitutionLimit(fallbackLimit);
-
-      if (fallbackLimit.planId || fallbackLimit.planName) {
-        setAssignedPlan({
-          id: fallbackLimit.planId,
-          name: fallbackLimit.planName,
-          price: fallbackLimit.planPrice
-        });
-      } else {
-        setAssignedPlan(null);
-      }
+      setAssignedPlan(resolveAssignedPlan(fallbackLimit));
 
       return fallbackLimit;
     }
@@ -213,7 +226,6 @@ const Dashboard = () => {
   // ============ FETCH INSTITUTION ENQUIRIES ============
   const fetchInstitutionEnquiries = async () => {
     const id = institutionId || localStorage.getItem('institutionId');
-
     if (!id) return;
 
     setEnquiriesLoading(true);
@@ -244,14 +256,8 @@ const Dashboard = () => {
             planPrice: result.limit.planPrice || null
           };
           setInstitutionLimit(limitData);
-
-          if (limitData.planId || limitData.planName) {
-            setAssignedPlan({
-              id: limitData.planId,
-              name: limitData.planName,
-              price: limitData.planPrice
-            });
-          }
+          // ✅ Resolve plan (handles Free fallback)
+          setAssignedPlan(resolveAssignedPlan(limitData));
         }
       } else {
         if (result && result.success && result.data) {
@@ -298,7 +304,6 @@ const Dashboard = () => {
   const handleUpdateStatus = async (enquiryId, newStatus) => {
     try {
       const result = await enquiryApi.updateEnquiryStatus(enquiryId, newStatus);
-
       if (result && result.success) {
         toast.success(`Enquiry ${newStatus}`);
         await fetchInstitutionEnquiries();
@@ -420,7 +425,6 @@ const Dashboard = () => {
       }
     } catch (error) {
       console.error('❌ Error checking registration:', error);
-
       if (error.message.includes('Session expired')) {
         toast.error('Session expired. Please login again.');
         navigate('/login', { replace: true });
@@ -515,7 +519,6 @@ const Dashboard = () => {
       }
     } catch (error) {
       console.error('Error fetching registration:', error);
-
       if (error.message.includes('Session expired')) {
         toast.error('Session expired. Please login again.');
         navigate('/login', { replace: true });
@@ -690,7 +693,6 @@ const Dashboard = () => {
     toast.success('Opening email client...');
   };
 
-  // ✅ Open plans panel
   const handleOpenPlans = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(() => {
@@ -738,6 +740,7 @@ const Dashboard = () => {
     if (registrationStatus !== 'approved') return null;
 
     const { freeLimit, customLimit, totalLimit } = institutionLimit;
+    const isFreePlan = assignedPlan?.isFree;
 
     return (
       <motion.div
@@ -752,49 +755,68 @@ const Dashboard = () => {
 
         <div className="relative p-6">
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
-
             <div className="flex items-start gap-4 flex-1">
               <div className="relative flex-shrink-0">
-                <div className={`absolute inset-0 rounded-2xl blur-md opacity-50 ${assignedPlan
+                <div className={`absolute inset-0 rounded-2xl blur-md opacity-50 ${!isFreePlan
                     ? 'bg-gradient-to-br from-purple-500 to-pink-500'
                     : 'bg-gradient-to-br from-blue-500 to-purple-500'
                   }`} />
-                <div className={`relative p-3.5 rounded-2xl shadow-lg ${assignedPlan
+                <div className={`relative p-3.5 rounded-2xl shadow-lg ${!isFreePlan
                     ? 'bg-gradient-to-br from-purple-500 to-pink-500'
                     : 'bg-gradient-to-br from-blue-500 to-purple-500'
                   }`}>
-                  <FiPackage className="w-7 h-7 text-white" />
+                  {/* ✅ Gift icon when Free plan, package icon for paid */}
+                  {isFreePlan ? (
+                    <FiGift className="w-7 h-7 text-white" />
+                  ) : (
+                    <FiPackage className="w-7 h-7 text-white" />
+                  )}
                 </div>
               </div>
 
               <div className="flex-1">
                 <div className="flex items-center gap-2 flex-wrap mb-2">
                   <h3 className="text-white font-bold text-xl tracking-tight">
-                    {assignedPlan ? 'Your Active Plan' : 'Unlock More Enquiries'}
+                    {!isFreePlan ? 'Your Active Plan' : 'Your Free Plan'}
                   </h3>
-                  <span className={`px-2.5 py-1 text-white rounded-full text-[10px] font-bold uppercase tracking-wider shadow-lg ${assignedPlan
+                  <span className={`px-2.5 py-1 text-white rounded-full text-[10px] font-bold uppercase tracking-wider shadow-lg ${!isFreePlan
                       ? 'bg-gradient-to-r from-purple-500 to-pink-500'
-                      : 'bg-gradient-to-r from-blue-500 to-purple-500'
+                      : 'bg-gradient-to-r from-gray-500 to-gray-600'
                     }`}>
-                    {assignedPlan ? 'Subscribed' : 'Get Now'}
+                    {!isFreePlan ? 'Subscribed' : 'Free'}
                   </span>
                 </div>
 
-                {assignedPlan && (
-                  <div className="mb-3 inline-flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/40 rounded-full">
+                {/* ✅ Plan badge — shows Free plan too */}
+                <div className="mb-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full"
+                  style={{
+                    background: !isFreePlan
+                      ? 'linear-gradient(to right, rgba(168,85,247,0.2), rgba(236,72,153,0.2))'
+                      : 'linear-gradient(to right, rgba(107,114,128,0.2), rgba(75,85,99,0.2))',
+                    border: !isFreePlan
+                      ? '1px solid rgba(168,85,247,0.4)'
+                      : '1px solid rgba(107,114,128,0.4)',
+                  }}
+                >
+                  {!isFreePlan ? (
                     <FiStar className="w-3.5 h-3.5 text-purple-300 fill-purple-300" />
-                    <span className="text-xs font-bold text-white uppercase tracking-wider">
-                      {assignedPlan.name} Plan
-                    </span>
-                    <span className="px-2 py-0.5 bg-purple-500 text-white text-[9px] font-bold rounded-full">
-                      ACTIVE
-                    </span>
-                  </div>
-                )}
+                  ) : (
+                    <FiGift className="w-3.5 h-3.5 text-gray-300" />
+                  )}
+                  <span className="text-xs font-bold text-white uppercase tracking-wider">
+                    {assignedPlan?.name || FREE_PLAN_NAME} Plan
+                  </span>
+                  <span className={`px-2 py-0.5 text-white text-[9px] font-bold rounded-full ${!isFreePlan
+                      ? 'bg-purple-500'
+                      : 'bg-gray-500'
+                    }`}>
+                    ACTIVE
+                  </span>
+                </div>
 
                 <p className="text-gray-300 text-sm mb-3">
                   You're on the <span className="text-white font-semibold">
-                    {assignedPlan ? `${assignedPlan.name} Plan` : 'Free Tier'}
+                    {assignedPlan?.name || FREE_PLAN_NAME} Plan
                   </span> with{' '}
                   <span className="text-orange-400 font-bold">{freeLimit} free enquiries</span>
                   {customLimit > 0 && (
@@ -816,7 +838,13 @@ const Dashboard = () => {
               >
                 <div className="absolute inset-0 rounded-xl bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity" />
                 <FiPackage className="w-4 h-4 relative" />
-                <span className="relative">{showPlansExpanded ? 'Hide Plans' : assignedPlan ? 'Upgrade Plan' : 'View Plans'}</span>
+                <span className="relative">
+                  {showPlansExpanded
+                    ? 'Hide Plans'
+                    : !isFreePlan
+                      ? 'Upgrade Plan'
+                      : 'View Plans'}
+                </span>
                 {showPlansExpanded ?
                   <FiChevronUp className="w-4 h-4 relative" /> :
                   <FiChevronDown className="w-4 h-4 relative" />
@@ -834,7 +862,6 @@ const Dashboard = () => {
             className="border-t border-blue-500/20 bg-gray-900/40"
           >
             <div className="p-6 lg:p-8">
-
               <div className="mb-8">
                 <div className="text-center mb-5">
                   <h4 className="text-xl font-bold text-white mb-1">How to Purchase a Plan</h4>
@@ -929,8 +956,9 @@ const Dashboard = () => {
                       ? plan.originalPrice - plan.price
                       : 0;
 
-                    const isCurrentPlan = assignedPlan &&
-                      (assignedPlan.id === plan.id || assignedPlan.name === plan.name);
+                    // ✅ Match current plan by id OR name (Free is never matched here)
+                    const isCurrentPlan = !assignedPlan?.isFree &&
+                      (assignedPlan?.id === plan.id || assignedPlan?.name === plan.name);
 
                     return (
                       <motion.div
@@ -1111,7 +1139,7 @@ const Dashboard = () => {
                             <div className="absolute inset-0 bg-white/20 opacity-0 group-hover/btn:opacity-100 transition-opacity" />
                             <div className="relative flex items-center justify-center gap-2">
                               <FiMail className="w-4 h-4" />
-                              {assignedPlan ? 'Upgrade Plan' : 'Buy Plan'}
+                              {!assignedPlan?.isFree ? 'Upgrade Plan' : 'Buy Plan'}
                               <FiArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
                             </div>
                           </button>
@@ -1184,7 +1212,6 @@ const Dashboard = () => {
   // ============ RENDER ENQUIRY DETAIL MODAL ============
   const renderEnquiryDetailModal = () => {
     if (!showEnquiryDetail || !selectedEnquiry) return null;
-
     const enquiry = selectedEnquiry;
 
     return (
@@ -1389,32 +1416,28 @@ const Dashboard = () => {
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <div
-            className={`bg-gray-700/30 rounded-lg p-4 text-center cursor-pointer transition-all hover:bg-gray-700/50 ${filterStatus === 'all' ? 'ring-2 ring-orange-500' : ''
-              }`}
+            className={`bg-gray-700/30 rounded-lg p-4 text-center cursor-pointer transition-all hover:bg-gray-700/50 ${filterStatus === 'all' ? 'ring-2 ring-orange-500' : ''}`}
             onClick={() => setFilterStatus('all')}
           >
             <div className="text-3xl font-bold text-white">{enquiryStats.visible}</div>
             <div className="text-sm text-gray-400">Visible</div>
           </div>
           <div
-            className={`bg-yellow-500/10 rounded-lg p-4 text-center border border-yellow-500/20 cursor-pointer transition-all hover:bg-yellow-500/20 ${filterStatus === 'pending' ? 'ring-2 ring-yellow-500' : ''
-              }`}
+            className={`bg-yellow-500/10 rounded-lg p-4 text-center border border-yellow-500/20 cursor-pointer transition-all hover:bg-yellow-500/20 ${filterStatus === 'pending' ? 'ring-2 ring-yellow-500' : ''}`}
             onClick={() => setFilterStatus('pending')}
           >
             <div className="text-3xl font-bold text-yellow-400">{enquiryStats.pending}</div>
             <div className="text-sm text-yellow-400">Pending</div>
           </div>
           <div
-            className={`bg-blue-500/10 rounded-lg p-4 text-center border border-blue-500/20 cursor-pointer transition-all hover:bg-blue-500/20 ${filterStatus === 'responded' ? 'ring-2 ring-blue-500' : ''
-              }`}
+            className={`bg-blue-500/10 rounded-lg p-4 text-center border border-blue-500/20 cursor-pointer transition-all hover:bg-blue-500/20 ${filterStatus === 'responded' ? 'ring-2 ring-blue-500' : ''}`}
             onClick={() => setFilterStatus('responded')}
           >
             <div className="text-3xl font-bold text-blue-400">{enquiryStats.responded}</div>
             <div className="text-sm text-blue-400">Responded</div>
           </div>
           <div
-            className={`bg-green-500/10 rounded-lg p-4 text-center border border-green-500/20 cursor-pointer transition-all hover:bg-green-500/20 ${filterStatus === 'closed' ? 'ring-2 ring-green-500' : ''
-              }`}
+            className={`bg-green-500/10 rounded-lg p-4 text-center border border-green-500/20 cursor-pointer transition-all hover:bg-green-500/20 ${filterStatus === 'closed' ? 'ring-2 ring-green-500' : ''}`}
             onClick={() => setFilterStatus('closed')}
           >
             <div className="text-3xl font-bold text-green-400">{enquiryStats.closed}</div>
@@ -1685,13 +1708,14 @@ const Dashboard = () => {
       { icon: FiFlag, label: 'Established Year', value: registrationData.establishedYear || 'Not specified' },
     ];
 
-    // ✅ NEW: Add assigned plan
+    // ✅ Always add plan details (Free or Paid)
     if (assignedPlan) {
       details.push({
-        icon: FiPackage,
+        icon: assignedPlan.isFree ? FiGift : FiPackage,
         label: 'Assigned Plan',
-        value: `${assignedPlan.name} — ${institutionLimit.totalLimit} total enquiries`,
-        highlight: true
+        value: `${assignedPlan.name} Plan — ${institutionLimit.totalLimit} total enquiries`,
+        highlight: true,
+        isFree: assignedPlan.isFree,
       });
     }
 
@@ -1707,22 +1731,33 @@ const Dashboard = () => {
           Registration Details
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {details.map((detail, index) => (
-            <div
-              key={index}
-              className={`flex items-start gap-3 p-3 rounded-lg ${detail.highlight
-                  ? 'bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/30'
-                  : 'bg-gray-700/30'
-                }`}
-            >
-              <detail.icon className={`w-5 h-5 mt-0.5 ${detail.highlight ? 'text-purple-300' : 'text-orange-400'
-                }`} />
-              <div>
-                <p className="text-xs text-gray-400">{detail.label}</p>
-                <p className="text-white font-medium">{detail.value}</p>
+          {details.map((detail, index) => {
+            // ✅ Different styling for Free vs Paid plan
+            const highlightClasses = detail.highlight
+              ? detail.isFree
+                ? 'bg-gradient-to-r from-gray-500/20 to-gray-600/20 border border-gray-500/30'
+                : 'bg-gradient-to-r from-purple-500/20 to-pink-500/20 border border-purple-500/30'
+              : 'bg-gray-700/30';
+
+            const iconColor = detail.highlight
+              ? detail.isFree
+                ? 'text-gray-300'
+                : 'text-purple-300'
+              : 'text-orange-400';
+
+            return (
+              <div
+                key={index}
+                className={`flex items-start gap-3 p-3 rounded-lg ${highlightClasses}`}
+              >
+                <detail.icon className={`w-5 h-5 mt-0.5 ${iconColor}`} />
+                <div>
+                  <p className="text-xs text-gray-400">{detail.label}</p>
+                  <p className="text-white font-medium">{detail.value}</p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </motion.div>
     );
@@ -1756,7 +1791,6 @@ const Dashboard = () => {
   // ============ INITIALIZATION ============
   useEffect(() => {
     const token = authApis.getAdminToken();
-
     if (!token) {
       navigate('/login', { replace: true });
       return;
@@ -1800,6 +1834,19 @@ const Dashboard = () => {
       fetchActivePlans();
     }
   }, [registrationStatus]);
+
+  // ✅ Poll for plan changes every 60 seconds so admin-side updates reflect
+  useEffect(() => {
+    if (registrationStatus !== 'approved') return;
+
+    const interval = setInterval(async () => {
+      console.log('🔄 Auto-refreshing plan & limit...');
+      await fetchInstitutionLimit();
+    }, 60000); // every 60 seconds
+
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registrationStatus, institutionId]);
 
   // ============ MAIN RENDER ============
   return (
@@ -1891,7 +1938,7 @@ const Dashboard = () => {
       </motion.div>
 
       <div className={`lg:ml-64 transition-all duration-300 ${isSidebarOpen ? 'ml-64' : ''}`}>
-        {/* ✅ HEADER WITH PLAN BADGE */}
+        {/* ✅ HEADER WITH PLAN BADGE — now shows Free plan too */}
         <div className="bg-gray-800/50 backdrop-blur-lg border-b border-gray-700 p-6">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
@@ -1899,8 +1946,23 @@ const Dashboard = () => {
                 <h1 className="text-3xl font-bold text-white">Institute Dashboard</h1>
 
                 {/* ✅ Plan Label on Header */}
-                {registrationStatus === 'approved' && (
-                  assignedPlan ? (
+                {registrationStatus === 'approved' && assignedPlan && (
+                  assignedPlan.isFree ? (
+                    <motion.button
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      onClick={handleOpenPlans}
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 bg-gray-700/50 border border-gray-600 rounded-full hover:bg-gray-700 hover:border-orange-500/50 transition-all cursor-pointer"
+                      title="Click to view plans"
+                    >
+                      <FiGift className="w-3.5 h-3.5 text-gray-300" />
+                      <span className="text-xs font-bold text-gray-200 uppercase tracking-wider">
+                        {FREE_PLAN_NAME} Plan
+                      </span>
+                    </motion.button>
+                  ) : (
                     <motion.button
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -1915,17 +1977,6 @@ const Dashboard = () => {
                         {assignedPlan.name} Plan
                       </span>
                     </motion.button>
-                  ) : (
-                    <button
-                      onClick={handleOpenPlans}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 bg-gray-700/50 border border-gray-600 rounded-full hover:bg-gray-700 hover:border-orange-500/50 transition-all cursor-pointer"
-                      title="Click to view plans"
-                    >
-                      <FiPackage className="w-3.5 h-3.5 text-gray-400" />
-                      <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">
-                        Free Tier
-                      </span>
-                    </button>
                   )
                 )}
               </div>

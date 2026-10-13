@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  FiHome, FiUser, FiSearch, FiBookOpen, FiMessageSquare, 
-  FiHeart, FiStar, FiFilter, FiMapPin, FiClock, 
+import {
+  FiHome, FiUser, FiSearch, FiBookOpen, FiMessageSquare,
+  FiHeart, FiStar, FiFilter, FiMapPin, FiClock,
   FiBell, FiLogOut, FiMenu, FiX, FiEye, FiAward,
   FiTrendingUp, FiChevronRight, FiCalendar, FiCamera,
   FiInfo, FiSettings, FiArrowRight, FiLoader, FiMail, FiPhone,
@@ -17,7 +17,77 @@ import TuitionCoachingApi from '../services/TuitionCoachingApi';
 import teacherApi from '../services/TeacherApi';
 import enquiryApi from '../services/EnquiryApi';
 
-// ============ STATS CARD COMPONENT  ============
+// ============ IMAGE HELPERS ============
+const isValidUrl = (val) =>
+  typeof val === 'string' &&
+  val.trim().length > 0 &&
+  val.trim().toLowerCase() !== 'null' &&
+  val.trim().toLowerCase() !== 'undefined' &&
+  val.trim().startsWith('http');
+
+const pickFirstPhoto = (photos) => {
+  if (!Array.isArray(photos)) return null;
+  for (const p of photos) {
+    if (isValidUrl(p)) return p;
+    if (p && typeof p === 'object') {
+      if (isValidUrl(p.url)) return p.url;
+      if (isValidUrl(p.image)) return p.image;
+      if (isValidUrl(p.src)) return p.src;
+    }
+  }
+  return null;
+};
+
+const resolveInstitutionImage = (item) => {
+  if (!item || typeof item !== 'object') return null;
+
+  const singleFields = [
+    item.schoolImage,
+    item.collegeImage,
+    item.puCollegeImage,
+    item.centerImage,
+    item.profileImage,
+    item.image,
+    item.imageUrl,
+    item.photo,
+    item.logo,
+    item.thumbnail,
+    item.avatar,
+    item.profilePicture,
+    item.profilePhoto,
+  ];
+  for (const f of singleFields) {
+    if (isValidUrl(f)) return f;
+  }
+
+  const fromPhotos =
+    pickFirstPhoto(item.photos) ||
+    pickFirstPhoto(item.images) ||
+    pickFirstPhoto(item.gallery) ||
+    pickFirstPhoto(item.photoGallery);
+  if (fromPhotos) return fromPhotos;
+
+  if (item.name) {
+    return `https://ui-avatars.com/api/?name=${encodeURIComponent(
+      item.name
+    )}&background=FFA500&color=fff&size=400x200`;
+  }
+
+  return null;
+};
+
+const safeArray = (value, fallback = []) => {
+  if (Array.isArray(value)) return value.filter(Boolean);
+  if (typeof value === 'string' && value.trim()) {
+    return value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return fallback;
+};
+
+// ============ STATS CARD COMPONENT ============
 const StatsCard = memo(({ icon: Icon, label, value, color, bgColor }) => (
   <motion.div
     whileHover={{ scale: 1.02, y: -4 }}
@@ -84,16 +154,17 @@ const EmptyState = memo(({ type }) => (
 EmptyState.displayName = 'EmptyState';
 
 // ============ INSTITUTION CARD COMPONENT (Memoized) ============
-const InstitutionCard = memo(({ 
-  institution, 
-  isBookmarked, 
-  hasEnquired, 
-  onToggleBookmark, 
+const InstitutionCard = memo(({
+  institution,
+  isBookmarked,
+  hasEnquired,
+  onToggleBookmark,
   onOpenEnquiry,
-  onNavigate 
+  onNavigate
 }) => {
-  const subjects = Array.isArray(institution.subjects) ? institution.subjects : [];
-  const facilities = Array.isArray(institution.facilities) ? institution.facilities : [];
+  const subjects = safeArray(institution.subjects);
+  const facilities = safeArray(institution.facilities);
+  const image = institution.image;
 
   return (
     <motion.div
@@ -102,17 +173,20 @@ const InstitutionCard = memo(({
       whileHover={{ y: -8 }}
       className="group bg-white/5 backdrop-blur-lg rounded-2xl border border-white/10 hover:border-orange-500/30 overflow-hidden transition-all duration-300"
     >
-      <div className="relative h-56 overflow-hidden">
-        <img 
-          src={institution.image} 
-          alt={institution.name}
-          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-          onError={(e) => {
-            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(institution.name)}&background=FFA500&color=fff&size=400x200`;
-          }}
-        />
+      <div className="relative h-56 overflow-hidden bg-gray-800">
+        {image && (
+          <img
+            src={image}
+            alt={institution.name}
+            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+            onError={(e) => {
+              e.target.onerror = null;
+              e.target.style.display = 'none';
+            }}
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-gray-900/80 via-transparent to-transparent" />
-        
+
         <div className="absolute top-4 left-4 flex gap-2 flex-wrap">
           {institution.isNew && (
             <span className="px-3 py-1 bg-green-500/90 backdrop-blur-sm rounded-full text-xs font-semibold text-white">
@@ -161,7 +235,7 @@ const InstitutionCard = memo(({
         <h3 className="text-xl font-bold text-white mb-1 group-hover:text-orange-400 transition-colors line-clamp-1">
           {institution.name}
         </h3>
-        
+
         <div className="flex items-center gap-2 text-gray-400 text-sm mb-3">
           <FiMapPin className="w-4 h-4 flex-shrink-0" />
           <span className="line-clamp-1">{institution.location}</span>
@@ -211,13 +285,13 @@ const InstitutionCard = memo(({
             </p>
           </div>
           <div className="flex gap-2">
-            <button 
+            <button
               onClick={() => onNavigate(`/institution/${institution.type}/${institution.id}`)}
               className="px-4 py-2 bg-white/10 text-white rounded-xl text-sm hover:bg-white/20 transition-all"
             >
               Details
             </button>
-            <button 
+            <button
               onClick={() => onOpenEnquiry(institution)}
               className="px-4 py-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-xl text-sm hover:from-purple-600 hover:to-pink-600 transition-all shadow-lg shadow-purple-500/20 flex items-center gap-1"
             >
@@ -308,7 +382,7 @@ const EnquiryModalComponent = memo(({
                 </div>
                 <h4 className="text-xl font-bold text-white mb-2">Enquiry Sent!</h4>
                 <p className="text-gray-400">
-                  Your enquiry has been sent to {institution.name}. 
+                  Your enquiry has been sent to {institution.name}.
                   They will get back to you shortly.
                 </p>
               </div>
@@ -493,7 +567,7 @@ EnquiryModalComponent.displayName = 'EnquiryModalComponent';
 
 const ParentDashboard = () => {
   const navigate = useNavigate();
-  
+
   // ============ ALL HOOKS AT TOP LEVEL ============
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -520,7 +594,7 @@ const ParentDashboard = () => {
 
   const [enquiries, setEnquiries] = useState([]);
   const [isLoadingEnquiries, setIsLoadingEnquiries] = useState(false);
-  
+
   // Modal state
   const [modalState, setModalState] = useState({
     isOpen: false,
@@ -541,7 +615,7 @@ const ParentDashboard = () => {
     preferredContact: 'email'
   });
 
-  // Force update for form fields 
+  // Force update for form fields
   const [formData, setFormData] = useState({
     subject: '',
     message: '',
@@ -564,20 +638,20 @@ const ParentDashboard = () => {
       try {
         const storedData = localStorage.getItem('parentData');
         console.log('📋 Stored parent data:', storedData);
-        
+
         if (storedData) {
           const data = JSON.parse(storedData);
           let institutionType = data.institutionType || 'Schools';
-          
+
           if (typeof institutionType === 'string') {
             const trimmed = institutionType.trim();
-            if (trimmed.toLowerCase() === 'all teachers' || 
-                trimmed.includes('Teacher') || 
+            if (trimmed.toLowerCase() === 'all teachers' ||
+                trimmed.includes('Teacher') ||
                 trimmed.includes('teacher')) {
               institutionType = 'All Teachers';
             }
           }
-          
+
           const newParentData = {
             parentName: data.parentName || data.name || 'Parent',
             email: data.email || '',
@@ -588,7 +662,7 @@ const ParentDashboard = () => {
             uid: data.uid || '',
             role: data.role || 'parent'
           };
-          
+
           console.log('📋 Setting parent data:', newParentData);
           setParentData(newParentData);
         } else {
@@ -623,101 +697,93 @@ const ParentDashboard = () => {
     loadParentData();
   }, []);
 
-  // In ParentDashboard.jsx - The loadEnquiries useEffect
-
-useEffect(() => {
-  const loadEnquiries = async () => {
-    if (!isParentDataLoaded) {
-      return;
-    }
-    
-    console.log('🔍 Loading enquiries');
-    
-    try {
-      setIsLoadingEnquiries(true);
-      
-      // First, try to load from localStorage immediately (for speed)
-      let localEnquiries = [];
-      try {
-        const stored = localStorage.getItem('parentEnquiries');
-        if (stored) {
-          localEnquiries = JSON.parse(stored);
-          if (Array.isArray(localEnquiries) && localEnquiries.length > 0) {
-            console.log(`📋 Loaded ${localEnquiries.length} enquiries from localStorage (initial)`);
-            setEnquiries(localEnquiries);
-          }
-        }
-      } catch (e) {
-        console.error('Error parsing stored enquiries:', e);
-      }
-      
-      // Check if we have a valid token
-      const token = localStorage.getItem('parentToken');
-      if (!token) {
-        console.warn('⚠️ No parent token found, using localStorage only');
-        setIsLoadingEnquiries(false);
+  useEffect(() => {
+    const loadEnquiries = async () => {
+      if (!isParentDataLoaded) {
         return;
       }
-      
-      // Try to fetch from API
-      console.log('📡 Attempting to fetch enquiries from API...');
-      const response = await enquiryApi.getParentEnquiries();
-      console.log('✅ API Response:', response);
-      
-      let enquiriesData = [];
-      
-      // Handle different response formats
-      if (response && response.success) {
-        enquiriesData = response.data || [];
-      } else if (response && Array.isArray(response)) {
-        enquiriesData = response;
-      } else if (response && response.enquiries) {
-        enquiriesData = response.enquiries;
-      } else if (response && response.data && Array.isArray(response.data)) {
-        enquiriesData = response.data;
-      }
-      
-      if (!Array.isArray(enquiriesData)) {
-        enquiriesData = [];
-      }
-      
-      // If we got data from API, use it
-      if (enquiriesData.length > 0) {
-        console.log(`📋 Setting ${enquiriesData.length} enquiries from API`);
-        setEnquiries(enquiriesData);
-        localStorage.setItem('parentEnquiries', JSON.stringify(enquiriesData));
-      } else if (localEnquiries.length > 0) {
-        console.log(`📋 Keeping ${localEnquiries.length} enquiries from localStorage`);
-      }
-      
-    } catch (error) {
-      console.error('❌ Error loading enquiries:', error);
-      
-      // If 401, clear the token
-      if (error.response?.status === 401 || error.message?.includes('401')) {
-        console.warn('⚠️ 401 error - clearing invalid token');
-        localStorage.removeItem('parentToken');
-      }
-      
+
+      console.log('🔍 Loading enquiries');
+
       try {
-        const stored = localStorage.getItem('parentEnquiries');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            console.log(`📋 Keeping ${parsed.length} enquiries from localStorage (fallback)`);
-            setEnquiries(parsed);
+        setIsLoadingEnquiries(true);
+
+        let localEnquiries = [];
+        try {
+          const stored = localStorage.getItem('parentEnquiries');
+          if (stored) {
+            localEnquiries = JSON.parse(stored);
+            if (Array.isArray(localEnquiries) && localEnquiries.length > 0) {
+              console.log(`📋 Loaded ${localEnquiries.length} enquiries from localStorage (initial)`);
+              setEnquiries(localEnquiries);
+            }
           }
+        } catch (e) {
+          console.error('Error parsing stored enquiries:', e);
         }
-      } catch (localError) {
-        console.error('Error loading enquiries from localStorage:', localError);
+
+        const token = localStorage.getItem('parentToken');
+        if (!token) {
+          console.warn('⚠️ No parent token found, using localStorage only');
+          setIsLoadingEnquiries(false);
+          return;
+        }
+
+        console.log('📡 Attempting to fetch enquiries from API...');
+        const response = await enquiryApi.getParentEnquiries();
+        console.log('✅ API Response:', response);
+
+        let enquiriesData = [];
+
+        if (response && response.success) {
+          enquiriesData = response.data || [];
+        } else if (response && Array.isArray(response)) {
+          enquiriesData = response;
+        } else if (response && response.enquiries) {
+          enquiriesData = response.enquiries;
+        } else if (response && response.data && Array.isArray(response.data)) {
+          enquiriesData = response.data;
+        }
+
+        if (!Array.isArray(enquiriesData)) {
+          enquiriesData = [];
+        }
+
+        if (enquiriesData.length > 0) {
+          console.log(`📋 Setting ${enquiriesData.length} enquiries from API`);
+          setEnquiries(enquiriesData);
+          localStorage.setItem('parentEnquiries', JSON.stringify(enquiriesData));
+        } else if (localEnquiries.length > 0) {
+          console.log(`📋 Keeping ${localEnquiries.length} enquiries from localStorage`);
+        }
+
+      } catch (error) {
+        console.error('❌ Error loading enquiries:', error);
+
+        if (error.response?.status === 401 || error.message?.includes('401')) {
+          console.warn('⚠️ 401 error - clearing invalid token');
+          localStorage.removeItem('parentToken');
+        }
+
+        try {
+          const stored = localStorage.getItem('parentEnquiries');
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              console.log(`📋 Keeping ${parsed.length} enquiries from localStorage (fallback)`);
+              setEnquiries(parsed);
+            }
+          }
+        } catch (localError) {
+          console.error('Error loading enquiries from localStorage:', localError);
+        }
+      } finally {
+        setIsLoadingEnquiries(false);
       }
-    } finally {
-      setIsLoadingEnquiries(false);
-    }
-  };
-  
-  loadEnquiries();
-}, [isParentDataLoaded]);
+    };
+
+    loadEnquiries();
+  }, [isParentDataLoaded]);
 
   useEffect(() => {
     if (enquiries.length > 0) {
@@ -758,10 +824,10 @@ useEffect(() => {
   useEffect(() => {
     if (isParentDataLoaded && parentData && parentData.institutionType) {
       console.log(`📋 Parent data loaded with type: ${parentData.institutionType}`);
-      
+
       fetchCalledRef.current = false;
       currentTypeRef.current = '';
-      
+
       if (!initialFetchDoneRef.current) {
         initialFetchDoneRef.current = true;
         fetchInstitutions();
@@ -784,7 +850,7 @@ useEffect(() => {
     }
 
     if (filters.location) {
-      filtered = filtered.filter(inst => 
+      filtered = filtered.filter(inst =>
         inst.location.toLowerCase().includes(filters.location.toLowerCase())
       );
     }
@@ -804,9 +870,9 @@ useEffect(() => {
   const fetchInstitutions = useCallback(async (forceType = null) => {
     let type = forceType || parentData?.institutionType;
     type = type?.trim() || '';
-    
+
     console.log(`🔍 Fetching institutions for type: "${type}"`);
-    
+
     if (!type || type === '') {
       console.warn('⚠️ No institution type found, defaulting to Schools');
       type = 'Schools';
@@ -821,7 +887,7 @@ useEffect(() => {
     currentTypeRef.current = type;
     setIsLoading(true);
     setError(null);
-    
+
     try {
       let response = null;
       let rawData = [];
@@ -855,27 +921,27 @@ useEffect(() => {
       }
 
       console.log(`📦 ${type} API Response:`, response);
-      
+
       if (!response) {
         console.error(`❌ No response from ${type} API`);
         setError(`Failed to fetch ${type} data`);
         setIsLoading(false);
         return;
       }
-      
+
       rawData = extractDataFromResponse(response, type);
-      
+
       console.log(`🔄 Transforming ${rawData.length} items for ${type}...`);
-      
-      const transformedData = rawData.map((item, index) => 
+
+      const transformedData = rawData.map((item, index) =>
         transformInstitutionData(item, index, type)
       );
-      
+
       console.log(`✅ Transformed ${transformedData.length} items for ${type}`);
-      
+
       setInstitutions(transformedData);
       setFilteredInstitutions(transformedData);
-      
+
       setStats({
         totalAvailable: transformedData.length,
         bookmarksCount: bookmarkedInstitutions.length
@@ -894,8 +960,8 @@ useEffect(() => {
   }, [parentData]);
 
   const toggleBookmark = useCallback((id) => {
-    setBookmarkedInstitutions(prev => 
-      prev.includes(id) 
+    setBookmarkedInstitutions(prev =>
+      prev.includes(id)
         ? prev.filter(item => item !== id)
         : [...prev, id]
     );
@@ -912,11 +978,10 @@ useEffect(() => {
       parentPhone: parentData?.phone || '',
       preferredContact: 'email'
     };
-    
-    // Update ref and state
+
     formDataRef.current = { ...initialFormData };
     setFormData(initialFormData);
-    
+
     setModalState({
       isOpen: true,
       institution: institution,
@@ -934,9 +999,7 @@ useEffect(() => {
   }, []);
 
   const handleFormChange = useCallback((field, value) => {
-    // Update ref immediately
     formDataRef.current[field] = value;
-    // Update state - but only for controlled inputs
     setFormData(prev => ({
       ...prev,
       [field]: value
@@ -945,7 +1008,7 @@ useEffect(() => {
 
   const handleEnquirySubmit = useCallback(async (e) => {
     e.preventDefault();
-    
+
     setModalState(prev => ({
       ...prev,
       isSubmitting: true,
@@ -955,7 +1018,6 @@ useEffect(() => {
     const currentForm = formDataRef.current;
     const institution = modalState.institution;
 
-    // Validate email
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (currentForm.parentEmail && !emailRegex.test(currentForm.parentEmail)) {
       setModalState(prev => ({
@@ -966,7 +1028,6 @@ useEffect(() => {
       return;
     }
 
-    // Validate phone 
     const phoneRegex = /^[0-9+\-\s()]{10,15}$/;
     if (currentForm.parentPhone && !phoneRegex.test(currentForm.parentPhone)) {
       setModalState(prev => ({
@@ -1017,16 +1078,16 @@ useEffect(() => {
       };
 
       setEnquiries(prev => [newEnquiry, ...prev]);
-      
+
       const updatedEnquiries = [newEnquiry, ...enquiries];
       localStorage.setItem('parentEnquiries', JSON.stringify(updatedEnquiries));
-      
+
       setModalState(prev => ({
         ...prev,
         isSubmitting: false,
         isSuccess: true
       }));
-      
+
       setTimeout(() => {
         setModalState(prev => ({
           ...prev,
@@ -1034,7 +1095,7 @@ useEffect(() => {
           isSuccess: false
         }));
       }, 2000);
-      
+
     } catch (error) {
       console.error('Error submitting enquiry:', error);
       setModalState(prev => ({
@@ -1049,20 +1110,20 @@ useEffect(() => {
     try {
       const response = await enquiryApi.updateEnquiryStatus(enquiryId, newStatus);
       console.log('✅ Enquiry status updated:', response);
-      
-      setEnquiries(prev => 
-        prev.map(enq => 
-          enq.id === enquiryId 
+
+      setEnquiries(prev =>
+        prev.map(enq =>
+          enq.id === enquiryId
             ? { ...enq, status: newStatus, updatedAt: new Date().toISOString() }
             : enq
         )
       );
-      
+
     } catch (error) {
       console.error('Error updating enquiry status:', error);
-      setEnquiries(prev => 
-        prev.map(enq => 
-          enq.id === enquiryId 
+      setEnquiries(prev =>
+        prev.map(enq =>
+          enq.id === enquiryId
             ? { ...enq, status: newStatus, updatedAt: new Date().toISOString() }
             : enq
         )
@@ -1087,7 +1148,7 @@ useEffect(() => {
   // ============ HELPER FUNCTIONS ============
   const extractDataFromResponse = (response, type) => {
     console.log(`📥 Extracting ${type} data from response:`, response);
-    
+
     if (!response) {
       console.warn('⚠️ No response received');
       return [];
@@ -1100,18 +1161,18 @@ useEffect(() => {
 
     if (response.success === true) {
       console.log('🔍 Response has success: true');
-      
+
       const possibleDataKeys = ['data', 'teachers', 'users', 'items', 'results', 'records'];
-      
+
       for (const key of possibleDataKeys) {
         if (response[key]) {
           console.log(`🔍 Found response.${key}:`, response[key]);
-          
+
           if (Array.isArray(response[key])) {
             console.log(`✅ response.${key} is an array with ${response[key].length} items`);
             return response[key];
           }
-          
+
           if (typeof response[key] === 'object' && response[key] !== null) {
             const keys = Object.keys(response[key]);
             if (keys.length > 0) {
@@ -1131,12 +1192,12 @@ useEffect(() => {
 
     if (response.data) {
       console.log('🔍 Found response.data:', response.data);
-      
+
       if (Array.isArray(response.data)) {
         console.log(`✅ response.data is an array with ${response.data.length} items`);
         return response.data;
       }
-      
+
       if (typeof response.data === 'object' && response.data !== null) {
         const keys = Object.keys(response.data);
         if (keys.length > 0) {
@@ -1251,11 +1312,12 @@ useEffect(() => {
 
     const name = getValue(fields.name, `Institution ${index + 1}`);
     const location = getValue(fields.location, 'Location not specified');
-    const image = getValue(fields.image) || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=FFA500&color=fff&size=400x200`;
+    // 👇 Resolve image with full fallback chain (main field → photos[] → images[] → gallery[] → ui-avatars)
+    const image = resolveInstitutionImage(item);
     const rating = parseFloat(getValue(fields.rating, 4.0));
     const reviews = parseInt(getValue(fields.reviews, 0));
     let facilities = getValue(fields.facilities, []);
-    
+
     if (typeof facilities === 'string') {
       try {
         facilities = JSON.parse(facilities);
@@ -1263,29 +1325,20 @@ useEffect(() => {
         facilities = facilities.split(',').map(s => s.trim()).filter(Boolean);
       }
     }
-    
+    if (!Array.isArray(facilities)) facilities = [];
+
     let fees = getValue(fields.fees, 'Contact for details');
-    
+
     if (typeof fees === 'object' && fees !== null) {
       fees = fees.hourlyRate || fees.totalAnnualFee || fees.feeRange || fees.tuitionFees || 'Contact for details';
     }
-    
+
     const description = getValue(fields.description, `${name} - Premier educational institution`);
     const displayId = item.id || item._id || `temp-${index}`;
 
-    let subjects = getValue(['subjects', 'subjectsTaught', 'specializations'], []);
-    if (!Array.isArray(subjects)) {
-      if (typeof subjects === 'string') {
-        try {
-          subjects = JSON.parse(subjects);
-        } catch {
-          subjects = subjects.split(',').map(s => s.trim()).filter(Boolean);
-        }
-      } else {
-        subjects = [];
-      }
-    }
-    
+    // 👇 Safe subjects via safeArray
+    let subjects = safeArray(getValue(['subjects', 'subjectsTaught', 'specializations'], []));
+
     const experience = getValue(['experience', 'yearsExperience', 'teachingExperience'], '');
     const qualification = getValue(['qualification', 'qualifications', 'education'], '');
     const email = getValue(fields.email, null);
@@ -1310,6 +1363,7 @@ useEffect(() => {
       subjects: subjects,
       experience: experience,
       qualification: qualification,
+      photos: safeArray(item.photos || item.images || item.gallery),
       originalData: item
     };
   };
@@ -1350,7 +1404,7 @@ useEffect(() => {
             <div className="flex items-start justify-between flex-wrap gap-4">
               <div>
                 <h2 className="text-3xl font-bold text-white">
-                  Welcome back, {parentData?.parentName || 'Parent'}! 
+                  Welcome back, {parentData?.parentName || 'Parent'}!
                 </h2>
                 <p className="text-gray-300 mt-2 text-lg">
                   Find the best {parentData?.institutionType || 'Institute'} for your child
@@ -1384,28 +1438,28 @@ useEffect(() => {
           transition={{ duration: 0.5, delay: 0.1 }}
           className="grid grid-cols-2 md:grid-cols-4 gap-4"
         >
-          <StatsCard 
+          <StatsCard
             icon={FiBookOpen}
             label={`Available ${parentData?.institutionType || 'Schools'}`}
             value={stats.totalAvailable}
             color="text-blue-400"
             bgColor="bg-blue-500/20"
           />
-          <StatsCard 
+          <StatsCard
             icon={FiHeart}
             label="Bookmarks"
             value={stats.bookmarksCount}
             color="text-red-400"
             bgColor="bg-red-500/20"
           />
-          <StatsCard 
+          <StatsCard
             icon={FiMessageSquare}
             label="Total Enquiries"
             value={enquiries.length}
             color="text-purple-400"
             bgColor="bg-purple-500/20"
           />
-          <StatsCard 
+          <StatsCard
             icon={FiCheckCircle}
             label="Responses Received"
             value={respondedEnquiries}
@@ -1425,7 +1479,7 @@ useEffect(() => {
                 <h3 className="text-2xl font-bold text-white">Recent Enquiries</h3>
                 <p className="text-sm text-gray-400">Track your recent enquiries</p>
               </div>
-              <button 
+              <button
                 onClick={() => setActiveTab('enquiries')}
                 className="text-purple-400 text-sm hover:text-purple-300 transition-colors flex items-center gap-1 bg-purple-500/10 px-4 py-2 rounded-xl"
               >
@@ -1484,7 +1538,7 @@ useEffect(() => {
               <h3 className="text-2xl font-bold text-white">Top {parentData?.institutionType || 'Schools'} Picks</h3>
               <p className="text-sm text-gray-400">Highest rated {parentData?.institutionType?.toLowerCase() || 'schools'} for your child</p>
             </div>
-            <button 
+            <button
               onClick={() => setActiveTab('search')}
               className="text-orange-400 text-sm hover:text-orange-300 transition-colors flex items-center gap-1 bg-orange-500/10 px-4 py-2 rounded-xl"
             >
@@ -1536,8 +1590,8 @@ useEffect(() => {
           <button
             onClick={() => setShowBookmarksOnly(!showBookmarksOnly)}
             className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-              showBookmarksOnly 
-                ? 'bg-red-500/20 text-red-300 border border-red-500/30' 
+              showBookmarksOnly
+                ? 'bg-red-500/20 text-red-300 border border-red-500/30'
                 : 'bg-white/5 text-gray-300 hover:bg-white/10 border border-white/10'
             }`}
           >
@@ -1760,9 +1814,9 @@ useEffect(() => {
                           {enquiry.status.charAt(0).toUpperCase() + enquiry.status.slice(1)}
                         </span>
                       </div>
-                      
+
                       <p className="text-gray-300 text-sm mb-3">{enquiry.message}</p>
-                      
+
                       <div className="flex flex-wrap items-center gap-4 text-sm text-gray-400">
                         <span className="flex items-center gap-1">
                           <FiBookOpen className="w-3 h-3" />
@@ -1853,7 +1907,6 @@ useEffect(() => {
                           Mark as Closed
                         </button>
                       )}
-                      
                     </div>
                   </div>
                 </motion.div>
@@ -1903,7 +1956,7 @@ useEffect(() => {
       </button>
 
       {isSidebarOpen && (
-        <div 
+        <div
           className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
           onClick={() => setIsSidebarOpen(false)}
         />
@@ -1932,8 +1985,8 @@ useEffect(() => {
                 whileHover={{ x: 4 }}
                 onClick={() => setActiveTab(item.id)}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                  isActive 
-                    ? 'bg-gradient-to-r from-orange-500/20 to-amber-500/20 text-orange-300 border border-orange-500/30 shadow-lg shadow-orange-500/5' 
+                  isActive
+                    ? 'bg-gradient-to-r from-orange-500/20 to-amber-500/20 text-orange-300 border border-orange-500/30 shadow-lg shadow-orange-500/5'
                     : 'text-gray-400 hover:text-white hover:bg-white/5'
                 }`}
               >
@@ -2016,8 +2069,8 @@ useEffect(() => {
                       setIsSidebarOpen(false);
                     }}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
-                      isActive 
-                        ? 'bg-gradient-to-r from-orange-500/20 to-amber-500/20 text-orange-300 border border-orange-500/30 shadow-lg shadow-orange-500/5' 
+                      isActive
+                        ? 'bg-gradient-to-r from-orange-500/20 to-amber-500/20 text-orange-300 border border-orange-500/30 shadow-lg shadow-orange-500/5'
                         : 'text-gray-400 hover:text-white hover:bg-white/5'
                     }`}
                   >

@@ -16,6 +16,82 @@ import puCollegeApi from '../services/pucollegeApi';
 import TuitionCoachingApi from '../services/TuitionCoachingApi';
 import teacherApi from '../services/TeacherApi';
 
+// ============ IMAGE HELPERS ============
+const isValidUrl = (val) =>
+  typeof val === 'string' &&
+  val.trim().length > 0 &&
+  val.trim().toLowerCase() !== 'null' &&
+  val.trim().toLowerCase() !== 'undefined' &&
+  val.trim().startsWith('http');
+
+const pickFirstPhoto = (photos) => {
+  if (!Array.isArray(photos)) return null;
+  for (const p of photos) {
+    if (isValidUrl(p)) return p;
+    if (p && typeof p === 'object') {
+      if (isValidUrl(p.url)) return p.url;
+      if (isValidUrl(p.image)) return p.image;
+      if (isValidUrl(p.src)) return p.src;
+    }
+  }
+  return null;
+};
+
+const resolveInstitutionImage = (data, name) => {
+  if (!data || typeof data !== 'object') {
+    return name
+      ? `https://ui-avatars.com/api/?name=${encodeURIComponent(
+          name
+        )}&background=FFA500&color=fff&size=800x400`
+      : null;
+  }
+
+  const singleFields = [
+    data.schoolImage,
+    data.collegeImage,
+    data.puCollegeImage,
+    data.centerImage,
+    data.profileImage,
+    data.image,
+    data.imageUrl,
+    data.photo,
+    data.logo,
+    data.thumbnail,
+    data.avatar,
+    data.profilePicture,
+    data.profilePhoto,
+  ];
+  for (const f of singleFields) {
+    if (isValidUrl(f)) return f;
+  }
+
+  const fromPhotos =
+    pickFirstPhoto(data.photos) ||
+    pickFirstPhoto(data.images) ||
+    pickFirstPhoto(data.gallery) ||
+    pickFirstPhoto(data.photoGallery);
+  if (fromPhotos) return fromPhotos;
+
+  if (name) {
+    return `https://ui-avatars.com/api/?name=${encodeURIComponent(
+      name
+    )}&background=FFA500&color=fff&size=800x400`;
+  }
+
+  return null;
+};
+
+const safeArray = (value, fallback = []) => {
+  if (Array.isArray(value)) return value.filter(Boolean);
+  if (typeof value === 'string' && value.trim()) {
+    return value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return fallback;
+};
+
 const InstitutionDetails = () => {
   const { id, type } = useParams();
   const navigate = useNavigate();
@@ -51,13 +127,12 @@ const InstitutionDetails = () => {
   const fetchInstitutionDetails = useCallback(async () => {
     setIsLoading(true);
     setError(null);
-    
+
     try {
       let response = null;
       console.log(`🔍 Fetching ${type} details for ID: ${id}`);
 
-      // Fetch data based on institution type
-      switch(type) {
+      switch (type) {
         case 'Schools':
           response = await schoolApi.getSchool(id);
           break;
@@ -79,7 +154,6 @@ const InstitutionDetails = () => {
 
       console.log(`📦 ${type} details response:`, response);
 
-      // Extract data from response
       let data = null;
       if (response && response.data) {
         data = response.data;
@@ -93,13 +167,10 @@ const InstitutionDetails = () => {
         throw new Error('No data found');
       }
 
-      // Transform data based on type
       const transformedData = transformDetailsData(data, type);
       setInstitution(transformedData);
 
-      // Fetch reviews if available
       await fetchReviews(type, id);
-
     } catch (error) {
       console.error('❌ Error fetching institution details:', error);
       setError(error.message || 'Failed to load institution details');
@@ -110,26 +181,25 @@ const InstitutionDetails = () => {
 
   // Transform details data
   const transformDetailsData = (data, type) => {
-    // Helper function to ensure data is array
     const ensureArray = (value) => {
-      if (Array.isArray(value)) return value;
+      if (Array.isArray(value)) return value.filter(Boolean);
       if (typeof value === 'string') {
-        // Try to parse if it's a JSON string
         try {
           const parsed = JSON.parse(value);
           return Array.isArray(parsed) ? parsed : [];
         } catch (e) {
-          // If it's a comma-separated string, split it
           if (value.includes(',')) {
-            return value.split(',').map(item => item.trim()).filter(item => item);
+            return value
+              .split(',')
+              .map((item) => item.trim())
+              .filter((item) => item);
           }
-          return [];
+          return value.trim() ? [value.trim()] : [];
         }
       }
       return [];
     };
 
-    // Helper function to ensure string
     const ensureString = (value) => {
       if (typeof value === 'string') return value;
       if (typeof value === 'number') return String(value);
@@ -144,10 +214,26 @@ const InstitutionDetails = () => {
       return 'Not specified';
     };
 
-    // Common fields
+    const name =
+      data.name ||
+      data.schoolName ||
+      data.collegeName ||
+      data.centerName ||
+      data.teacherName ||
+      'Institution';
+
+    // 👇 Resolve image with fallback chain
+    const resolvedImage = resolveInstitutionImage(data, name);
+
+    // 👇 Normalize photos array
+    const rawPhotos = ensureArray(
+      data.photos || data.images || data.gallery || []
+    );
+    const photos = rawPhotos.filter(isValidUrl);
+
     const baseData = {
       id: data.id || data._id || id,
-      name: data.name || data.schoolName || data.collegeName || data.centerName || data.teacherName || 'Institution',
+      name: name,
       type: type,
       description: data.description || data.about || data.overview || '',
       rating: parseFloat(data.rating) || 4.5,
@@ -157,20 +243,20 @@ const InstitutionDetails = () => {
       phone: data.phone || data.contactNumber || '',
       email: data.email || data.contactEmail || '',
       website: data.website || '',
-      image: data.schoolImage || data.collegeImage || data.centerImage || data.profileImage || data.image || '',
+      // 👇 Use resolved image, fallback to first valid photo
+      image: resolvedImage,
       facilities: ensureArray(data.facilities || data.amenities || data.features),
       established: data.establishmentYear || data.established || '',
       createdAt: data.createdAt || '',
       updatedAt: data.updatedAt || '',
       socialMedia: data.socialMedia || {},
       googleMapsEmbedUrl: data.googleMapsEmbedUrl || '',
-      photos: ensureArray(data.photos || []),
+      photos: photos,
     };
 
-    // Type-specific fields with array safety
     let typeSpecificData = {};
 
-    switch(type) {
+    switch (type) {
       case 'Schools':
         typeSpecificData = {
           typeOfSchool: ensureString(data.typeOfSchool),
@@ -341,8 +427,8 @@ const InstitutionDetails = () => {
     setIsLoadingReviews(true);
     try {
       let response = null;
-      
-      switch(type) {
+
+      switch (type) {
         case 'Schools':
           response = await schoolApi.getReviews(id);
           break;
@@ -356,7 +442,6 @@ const InstitutionDetails = () => {
           response = await TuitionCoachingApi.getReviews(id);
           break;
         case 'All Teachers':
-          // Teachers have separate endpoints for professional and personal
           break;
         default:
           break;
@@ -377,18 +462,17 @@ const InstitutionDetails = () => {
     }
   };
 
-  // Toggle bookmark
   const toggleBookmark = () => {
     try {
       const stored = localStorage.getItem('parentBookmarks');
       let bookmarks = stored ? JSON.parse(stored) : [];
-      
+
       if (isBookmarked) {
-        bookmarks = bookmarks.filter(b => b !== id);
+        bookmarks = bookmarks.filter((b) => b !== id);
       } else {
         bookmarks.push(id);
       }
-      
+
       localStorage.setItem('parentBookmarks', JSON.stringify(bookmarks));
       setIsBookmarked(!isBookmarked);
     } catch (error) {
@@ -396,7 +480,6 @@ const InstitutionDetails = () => {
     }
   };
 
-  // Submit review
   const handleSubmitReview = async (e) => {
     e.preventDefault();
     if (newReview.rating === 0 || !newReview.text.trim()) {
@@ -413,8 +496,8 @@ const InstitutionDetails = () => {
       };
 
       let response = null;
-      
-      switch(type) {
+
+      switch (type) {
         case 'Schools':
           response = await schoolApi.addReview(id, reviewData);
           break;
@@ -446,12 +529,10 @@ const InstitutionDetails = () => {
     }
   };
 
-  // Load data on mount
   useEffect(() => {
     fetchInstitutionDetails();
   }, [fetchInstitutionDetails]);
 
-  // Loading state
   if (isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center">
@@ -463,7 +544,6 @@ const InstitutionDetails = () => {
     );
   }
 
-  // Error state
   if (error || !institution) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center p-4">
@@ -484,7 +564,6 @@ const InstitutionDetails = () => {
     );
   }
 
-  // Render stars
   const renderStars = (rating) => {
     return (
       <div className="flex items-center gap-0.5">
@@ -504,7 +583,6 @@ const InstitutionDetails = () => {
     );
   };
 
-  // Render star selector for review
   const renderStarSelector = () => {
     return (
       <div className="flex items-center gap-2">
@@ -527,15 +605,12 @@ const InstitutionDetails = () => {
     );
   };
 
-  // Overview Tab 
   const renderOverview = () => {
-    // Ensure facilities is an array
-    const facilities = Array.isArray(institution.facilities) ? institution.facilities : [];
+    const facilities = safeArray(institution.facilities);
     const hasFacilities = facilities.length > 0;
 
     return (
       <div className="space-y-6">
-        {/* Description */}
         <div>
           <h3 className="text-lg font-semibold text-white mb-3">About</h3>
           <p className="text-gray-300 leading-relaxed">
@@ -543,26 +618,32 @@ const InstitutionDetails = () => {
           </p>
         </div>
 
-        {/* Key Information */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white/5 rounded-xl p-4 border border-white/10">
             <p className="text-xs text-gray-400">Established</p>
-            <p className="text-white font-medium">{institution.established || 'Not specified'}</p>
+            <p className="text-white font-medium">
+              {institution.established || 'Not specified'}
+            </p>
           </div>
           <div className="bg-white/5 rounded-xl p-4 border border-white/10">
             <p className="text-xs text-gray-400">Rating</p>
             <div className="flex items-center gap-2">
-              <span className="text-white font-medium">{institution.rating.toFixed(1)}</span>
+              <span className="text-white font-medium">
+                {institution.rating.toFixed(1)}
+              </span>
               {renderStars(institution.rating)}
-              <span className="text-xs text-gray-400">({institution.reviewCount} reviews)</span>
+              <span className="text-xs text-gray-400">
+                ({institution.reviewCount} reviews)
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Facilities - FIXED with safe check */}
         {hasFacilities && (
           <div>
-            <h3 className="text-lg font-semibold text-white mb-3">Facilities & Amenities</h3>
+            <h3 className="text-lg font-semibold text-white mb-3">
+              Facilities & Amenities
+            </h3>
             <div className="flex flex-wrap gap-2">
               {facilities.map((facility, index) => (
                 <span
@@ -577,45 +658,54 @@ const InstitutionDetails = () => {
           </div>
         )}
 
-        {/* Fee Structure */}
         <div>
           <h3 className="text-lg font-semibold text-white mb-3">Fee Structure</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {institution.totalAnnualFee && institution.totalAnnualFee !== 'Not specified' && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                <p className="text-xs text-gray-400">Total Annual Fee</p>
-                <p className="text-xl font-bold text-orange-400">{institution.totalAnnualFee}</p>
-              </div>
-            )}
-            {institution.admissionFee && institution.admissionFee !== 'Not specified' && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                <p className="text-xs text-gray-400">Admission Fee</p>
-                <p className="text-white font-medium">{institution.admissionFee}</p>
-              </div>
-            )}
-            {institution.tuitionFee && institution.tuitionFee !== 'Not specified' && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                <p className="text-xs text-gray-400">Tuition Fee</p>
-                <p className="text-white font-medium">{institution.tuitionFee}</p>
-              </div>
-            )}
-            {institution.transportFee && institution.transportFee !== 'Not specified' && (
-              <div className="bg-white/5 rounded-xl p-4 border border-white/10">
-                <p className="text-xs text-gray-400">Transport Fee</p>
-                <p className="text-white font-medium">{institution.transportFee}</p>
-              </div>
-            )}
+            {institution.totalAnnualFee &&
+              institution.totalAnnualFee !== 'Not specified' && (
+                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+                  <p className="text-xs text-gray-400">Total Annual Fee</p>
+                  <p className="text-xl font-bold text-orange-400">
+                    {institution.totalAnnualFee}
+                  </p>
+                </div>
+              )}
+            {institution.admissionFee &&
+              institution.admissionFee !== 'Not specified' && (
+                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+                  <p className="text-xs text-gray-400">Admission Fee</p>
+                  <p className="text-white font-medium">{institution.admissionFee}</p>
+                </div>
+              )}
+            {institution.tuitionFee &&
+              institution.tuitionFee !== 'Not specified' && (
+                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+                  <p className="text-xs text-gray-400">Tuition Fee</p>
+                  <p className="text-white font-medium">{institution.tuitionFee}</p>
+                </div>
+              )}
+            {institution.transportFee &&
+              institution.transportFee !== 'Not specified' && (
+                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+                  <p className="text-xs text-gray-400">Transport Fee</p>
+                  <p className="text-white font-medium">{institution.transportFee}</p>
+                </div>
+              )}
           </div>
         </div>
 
-        {/* Contact Information */}
         <div>
-          <h3 className="text-lg font-semibold text-white mb-3">Contact Information</h3>
+          <h3 className="text-lg font-semibold text-white mb-3">
+            Contact Information
+          </h3>
           <div className="space-y-3">
             {institution.phone && (
               <div className="flex items-center gap-3 text-gray-300">
                 <FiPhone className="w-5 h-5 text-orange-400" />
-                <a href={`tel:${institution.phone}`} className="hover:text-orange-400 transition-colors">
+                <a
+                  href={`tel:${institution.phone}`}
+                  className="hover:text-orange-400 transition-colors"
+                >
                   {institution.phone}
                 </a>
               </div>
@@ -623,7 +713,10 @@ const InstitutionDetails = () => {
             {institution.email && (
               <div className="flex items-center gap-3 text-gray-300">
                 <FiMail className="w-5 h-5 text-orange-400" />
-                <a href={`mailto:${institution.email}`} className="hover:text-orange-400 transition-colors">
+                <a
+                  href={`mailto:${institution.email}`}
+                  className="hover:text-orange-400 transition-colors"
+                >
                   {institution.email}
                 </a>
               </div>
@@ -631,7 +724,12 @@ const InstitutionDetails = () => {
             {institution.website && (
               <div className="flex items-center gap-3 text-gray-300">
                 <FiGlobe className="w-5 h-5 text-orange-400" />
-                <a href={institution.website} target="_blank" rel="noopener noreferrer" className="hover:text-orange-400 transition-colors">
+                <a
+                  href={institution.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-orange-400 transition-colors"
+                >
                   {institution.website}
                 </a>
               </div>
@@ -639,13 +737,14 @@ const InstitutionDetails = () => {
             {institution.fullAddress && (
               <div className="flex items-start gap-3 text-gray-300">
                 <FiMapPin className="w-5 h-5 text-orange-400 mt-1" />
-                <span>{institution.fullAddress}, {institution.location}</span>
+                <span>
+                  {institution.fullAddress}, {institution.location}
+                </span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Google Maps */}
         {institution.googleMapsEmbedUrl && (
           <div>
             <h3 className="text-lg font-semibold text-white mb-3">Location</h3>
@@ -667,11 +766,10 @@ const InstitutionDetails = () => {
     );
   };
 
-  // Type-specific details renderer with safe array checking
   const renderTypeSpecificDetails = () => {
     const details = [];
-    
-    switch(type) {
+
+    switch (type) {
       case 'Schools':
         details.push(
           { label: 'Type of School', value: institution.typeOfSchool },
@@ -689,55 +787,88 @@ const InstitutionDetails = () => {
           { label: 'Smart Boards', value: institution.smartBoards },
           { label: 'CCTV', value: institution.cctv },
           { label: 'Medical Room', value: institution.medicalRoom },
-          { label: 'WiFi', value: institution.wifi },
+          { label: 'WiFi', value: institution.wifi }
         );
         break;
 
       case 'Colleges':
-        const courses = Array.isArray(institution.coursesOffered) ? institution.coursesOffered : [];
-        const exams = Array.isArray(institution.entranceExams) ? institution.entranceExams : [];
-        const recruiters = Array.isArray(institution.topRecruiters) ? institution.topRecruiters : [];
-        
+        const courses = safeArray(institution.coursesOffered);
+        const exams = safeArray(institution.entranceExams);
+        const recruiters = safeArray(institution.topRecruiters);
+
         details.push(
           { label: 'Type of College', value: institution.typeOfCollege },
           { label: 'Affiliation', value: institution.affiliation },
           { label: 'Accreditation', value: institution.accreditation },
-          { label: 'Courses Offered', value: courses.length > 0 ? courses.join(', ') : 'Not specified' },
+          {
+            label: 'Courses Offered',
+            value: courses.length > 0 ? courses.join(', ') : 'Not specified',
+          },
           { label: 'Duration', value: institution.duration },
           { label: 'Eligibility Criteria', value: institution.eligibilityCriteria },
-          { label: 'Entrance Exams', value: exams.length > 0 ? exams.join(', ') : 'Not specified' },
+          {
+            label: 'Entrance Exams',
+            value: exams.length > 0 ? exams.join(', ') : 'Not specified',
+          },
           { label: 'Campus Size', value: institution.campusSize },
           { label: 'Hostel', value: institution.hostel },
-          { label: 'Placement Statistics', value: institution.placementStatistics?.percentage || 'Not specified' },
-          { label: 'Top Recruiters', value: recruiters.length > 0 ? recruiters.join(', ') : 'Not specified' },
+          {
+            label: 'Placement Statistics',
+            value: institution.placementStatistics?.percentage || 'Not specified',
+          },
+          {
+            label: 'Top Recruiters',
+            value: recruiters.length > 0 ? recruiters.join(', ') : 'Not specified',
+          }
         );
         break;
 
       case 'PU College':
-        const streams = Array.isArray(institution.streams) ? institution.streams : [];
-        const subjects = Array.isArray(institution.subjects) ? institution.subjects : [];
-        
+        const streams = safeArray(institution.streams);
+        const subjects = safeArray(institution.subjects);
+
         details.push(
           { label: 'Type of College', value: institution.typeOfCollege },
           { label: 'Board', value: institution.board },
-          { label: 'Streams', value: streams.length > 0 ? streams.join(', ') : 'Not specified' },
-          { label: 'Subjects', value: subjects.length > 0 ? subjects.join(', ') : 'Not specified' },
+          {
+            label: 'Streams',
+            value: streams.length > 0 ? streams.join(', ') : 'Not specified',
+          },
+          {
+            label: 'Subjects',
+            value: subjects.length > 0 ? subjects.join(', ') : 'Not specified',
+          },
           { label: 'Program Duration', value: institution.programDuration },
           { label: 'Accreditation', value: institution.accreditation },
-          { label: 'Student-Teacher Ratio', value: institution.studentTeacherRatio },
-          { label: 'Competitive Exam Prep', value: institution.competitiveExamPrep },
-          { label: 'Campus Size', value: institution.campusSize },
+          {
+            label: 'Student-Teacher Ratio',
+            value: institution.studentTeacherRatio,
+          },
+          {
+            label: 'Competitive Exam Prep',
+            value: institution.competitiveExamPrep,
+          },
+          { label: 'Campus Size', value: institution.campusSize }
         );
         break;
 
       case 'Coaching/Tuition':
-        const classes = Array.isArray(institution.classes) ? institution.classes : [];
-        const coachingSubjects = Array.isArray(institution.subjects) ? institution.subjects : [];
-        
+        const classes = safeArray(institution.classes);
+        const coachingSubjects = safeArray(institution.subjects);
+
         details.push(
           { label: 'Type of Coaching', value: institution.typeOfCoaching },
-          { label: 'Classes', value: classes.length > 0 ? classes.join(', ') : 'Not specified' },
-          { label: 'Subjects', value: coachingSubjects.length > 0 ? coachingSubjects.join(', ') : 'Not specified' },
+          {
+            label: 'Classes',
+            value: classes.length > 0 ? classes.join(', ') : 'Not specified',
+          },
+          {
+            label: 'Subjects',
+            value:
+              coachingSubjects.length > 0
+                ? coachingSubjects.join(', ')
+                : 'Not specified',
+          },
           { label: 'Batch Size', value: institution.batchSize },
           { label: 'Class Duration', value: institution.classDuration },
           { label: 'Faculty', value: institution.faculty },
@@ -745,7 +876,7 @@ const InstitutionDetails = () => {
           { label: 'Tests', value: institution.tests },
           { label: 'Doubt Sessions', value: institution.doubtSessions },
           { label: 'Demo Class', value: institution.demoClass },
-          { label: 'Flexible Timings', value: institution.flexibleTimings },
+          { label: 'Flexible Timings', value: institution.flexibleTimings }
         );
         break;
 
@@ -762,7 +893,7 @@ const InstitutionDetails = () => {
           { label: 'Hourly Rate', value: institution.hourlyRate },
           { label: 'Monthly Package', value: institution.monthlyPackage },
           { label: 'Session Duration', value: institution.sessionDuration },
-          { label: 'Student Level', value: institution.studentLevel },
+          { label: 'Student Level', value: institution.studentLevel }
         );
         break;
 
@@ -770,12 +901,13 @@ const InstitutionDetails = () => {
         break;
     }
 
-    const validDetails = details.filter(detail => 
-      detail.value && 
-      detail.value !== 'Not specified' && 
-      detail.value !== '' &&
-      detail.value !== '[]' &&
-      !(Array.isArray(detail.value) && detail.value.length === 0)
+    const validDetails = details.filter(
+      (detail) =>
+        detail.value &&
+        detail.value !== 'Not specified' &&
+        detail.value !== '' &&
+        detail.value !== '[]' &&
+        !(Array.isArray(detail.value) && detail.value.length === 0)
     );
 
     if (validDetails.length === 0) {
@@ -792,7 +924,10 @@ const InstitutionDetails = () => {
         <h3 className="text-lg font-semibold text-white mb-4">Additional Details</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {validDetails.map((detail, index) => (
-            <div key={index} className="bg-white/5 rounded-xl p-4 border border-white/10">
+            <div
+              key={index}
+              className="bg-white/5 rounded-xl p-4 border border-white/10"
+            >
               <p className="text-xs text-gray-400">{detail.label}</p>
               <p className="text-white font-medium mt-1">{detail.value}</p>
             </div>
@@ -802,24 +937,29 @@ const InstitutionDetails = () => {
     );
   };
 
-  // Reviews Tab
   const renderReviews = () => (
     <div className="space-y-6">
-      {/* Review Summary */}
       <div className="bg-white/5 rounded-2xl p-6 border border-white/10">
         <div className="flex items-center gap-6 flex-wrap">
           <div className="text-center">
-            <p className="text-4xl font-bold text-white">{institution.rating.toFixed(1)}</p>
-            <div className="flex items-center justify-center mt-1">{renderStars(institution.rating)}</div>
-            <p className="text-xs text-gray-400 mt-1">{institution.reviewCount} reviews</p>
+            <p className="text-4xl font-bold text-white">
+              {institution.rating.toFixed(1)}
+            </p>
+            <div className="flex items-center justify-center mt-1">
+              {renderStars(institution.rating)}
+            </div>
+            <p className="text-xs text-gray-400 mt-1">
+              {institution.reviewCount} reviews
+            </p>
           </div>
           <div className="flex-1">
-            <p className="text-gray-300 text-sm">Overall rating based on {institution.reviewCount} reviews</p>
+            <p className="text-gray-300 text-sm">
+              Overall rating based on {institution.reviewCount} reviews
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Write a Review */}
       <div className="bg-white/5 rounded-2xl p-6 border border-white/10">
         <h3 className="text-lg font-semibold text-white mb-4">Write a Review</h3>
         <form onSubmit={handleSubmitReview}>
@@ -831,7 +971,9 @@ const InstitutionDetails = () => {
             <label className="text-sm text-gray-400 block mb-2">Your Review</label>
             <textarea
               value={newReview.text}
-              onChange={(e) => setNewReview({ ...newReview, text: e.target.value })}
+              onChange={(e) =>
+                setNewReview({ ...newReview, text: e.target.value })
+              }
               placeholder="Share your experience..."
               className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500 resize-none"
               rows="4"
@@ -855,7 +997,6 @@ const InstitutionDetails = () => {
         </form>
       </div>
 
-      {/* Reviews List */}
       {isLoadingReviews ? (
         <div className="text-center py-8">
           <FiLoader className="w-8 h-8 text-orange-500 animate-spin mx-auto" />
@@ -876,11 +1017,15 @@ const InstitutionDetails = () => {
                     {review.author?.[0]?.toUpperCase() || 'U'}
                   </div>
                   <div>
-                    <p className="text-white font-medium">{review.author || 'Anonymous'}</p>
+                    <p className="text-white font-medium">
+                      {review.author || 'Anonymous'}
+                    </p>
                     <div className="flex items-center gap-2">
                       {renderStars(review.rating)}
                       <span className="text-xs text-gray-400">
-                        {review.createdAt ? new Date(review.createdAt).toLocaleDateString() : 'Recently'}
+                        {review.createdAt
+                          ? new Date(review.createdAt).toLocaleDateString()
+                          : 'Recently'}
                       </span>
                     </div>
                   </div>
@@ -899,10 +1044,9 @@ const InstitutionDetails = () => {
     </div>
   );
 
-  // Photos Tab
   const renderPhotos = () => {
-    const allPhotos = Array.isArray(institution.photos) ? [...institution.photos] : [];
-    if (institution.image && !allPhotos.includes(institution.image)) {
+    const allPhotos = safeArray(institution.photos).filter(isValidUrl);
+    if (institution.image && isValidUrl(institution.image) && !allPhotos.includes(institution.image)) {
       allPhotos.unshift(institution.image);
     }
 
@@ -930,7 +1074,8 @@ const InstitutionDetails = () => {
                 alt={`Photo ${index + 1}`}
                 className="w-full h-full object-cover"
                 onError={(e) => {
-                  e.target.src = `https://ui-avatars.com/api/?name=Photo+${index + 1}&background=FFA500&color=fff&size=400x400`;
+                  e.target.onerror = null;
+                  e.target.style.display = 'none';
                 }}
               />
             </motion.button>
@@ -940,7 +1085,6 @@ const InstitutionDetails = () => {
     );
   };
 
-  // Photo Modal
   const PhotoModal = ({ photo, onClose }) => {
     if (!photo) return null;
 
@@ -967,7 +1111,8 @@ const InstitutionDetails = () => {
           className="max-w-full max-h-[90vh] object-contain rounded-xl"
           onClick={(e) => e.stopPropagation()}
           onError={(e) => {
-            e.target.src = `https://ui-avatars.com/api/?name=Photo&background=FFA500&color=fff&size=800x800`;
+            e.target.onerror = null;
+            e.target.style.display = 'none';
           }}
         />
       </motion.div>
@@ -977,19 +1122,20 @@ const InstitutionDetails = () => {
   return (
     <>
       <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-        {/* Header Image */}
-        <div className="relative h-72 md:h-96">
-          <img
-            src={institution.image || (Array.isArray(institution.photos) && institution.photos.length > 0 ? institution.photos[0] : null) || `https://ui-avatars.com/api/?name=${encodeURIComponent(institution.name)}&background=FFA500&color=fff&size=800x400`}
-            alt={institution.name}
-            className="w-full h-full object-cover"
-            onError={(e) => {
-              e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(institution.name)}&background=FFA500&color=fff&size=800x400`;
-            }}
-          />
+        <div className="relative h-72 md:h-96 bg-gray-800">
+          {institution.image && (
+            <img
+              src={institution.image}
+              alt={institution.name}
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                e.target.onerror = null;
+                e.target.style.display = 'none';
+              }}
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-gray-900 via-transparent to-transparent" />
-          
-          {/* Back Button */}
+
           <button
             onClick={() => navigate(-1)}
             className="absolute top-4 left-4 p-2 bg-black/50 backdrop-blur-sm rounded-xl hover:bg-black/70 transition-all text-white"
@@ -997,19 +1143,20 @@ const InstitutionDetails = () => {
             <FiArrowLeft className="w-6 h-6" />
           </button>
 
-          {/* Bookmark Button */}
           <button
             onClick={toggleBookmark}
             className="absolute top-4 right-4 p-2 bg-black/50 backdrop-blur-sm rounded-xl hover:bg-black/70 transition-all"
           >
-            <FiHeart className={`w-6 h-6 ${isBookmarked ? 'text-red-500 fill-red-500' : 'text-white'}`} />
+            <FiHeart
+              className={`w-6 h-6 ${
+                isBookmarked ? 'text-red-500 fill-red-500' : 'text-white'
+              }`}
+            />
           </button>
         </div>
 
-        {/* Content */}
         <div className="max-w-6xl mx-auto px-4 -mt-16 relative z-10">
           <div className="bg-gray-900/95 backdrop-blur-xl rounded-3xl border border-white/10 overflow-hidden">
-            {/* Header */}
             <div className="p-6 md:p-8">
               <div className="flex items-start justify-between flex-wrap gap-4">
                 <div>
@@ -1022,8 +1169,12 @@ const InstitutionDetails = () => {
                   <div className="flex items-center gap-4 mt-2 flex-wrap">
                     <div className="flex items-center gap-1">
                       <FiStar className="w-5 h-5 text-yellow-400 fill-yellow-400" />
-                      <span className="text-white font-semibold">{institution.rating.toFixed(1)}</span>
-                      <span className="text-gray-400 text-sm">({institution.reviewCount} reviews)</span>
+                      <span className="text-white font-semibold">
+                        {institution.rating.toFixed(1)}
+                      </span>
+                      <span className="text-gray-400 text-sm">
+                        ({institution.reviewCount} reviews)
+                      </span>
                     </div>
                     <div className="flex items-center gap-1 text-gray-400 text-sm">
                       <FiMapPin className="w-4 h-4" />
@@ -1044,7 +1195,6 @@ const InstitutionDetails = () => {
               </div>
             </div>
 
-            {/* Tabs */}
             <div className="border-t border-white/10 px-6 md:px-8">
               <div className="flex gap-1 overflow-x-auto">
                 {['overview', 'details', 'photos'].map((tab) => (
@@ -1063,7 +1213,6 @@ const InstitutionDetails = () => {
               </div>
             </div>
 
-            {/* Tab Content */}
             <div className="p-6 md:p-8">
               {activeTab === 'overview' && renderOverview()}
               {activeTab === 'details' && renderTypeSpecificDetails()}
@@ -1074,7 +1223,6 @@ const InstitutionDetails = () => {
         </div>
       </div>
 
-      {/* Photo Modal */}
       <AnimatePresence>
         {selectedPhoto && (
           <PhotoModal photo={selectedPhoto} onClose={() => setSelectedPhoto(null)} />

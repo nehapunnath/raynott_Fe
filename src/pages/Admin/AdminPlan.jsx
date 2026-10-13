@@ -458,12 +458,12 @@ const AdminPlan = () => {
                             <FiTrendingUp className="w-3.5 h-3.5 text-blue-500" />
                             ₹{pricePerEnquiry}/enquiry
                           </span>
-                          {plan.validityDays && (
+                          {/* {plan.validityDays && (
                             <span className="flex items-center gap-1 text-xs">
                               <FiCalendar className="w-3.5 h-3.5 text-gray-400" />
                               Valid {plan.validityDays} days
                             </span>
-                          )}
+                          )} */}
                         </div>
 
                         {plan.features?.length > 0 && (
@@ -734,7 +734,7 @@ const AdminPlan = () => {
                     </div> */}
                   </div>
 
-                  <div>
+                  {/* <div>
                     <label className="text-sm font-medium text-gray-700 block mb-2">
                       Validity (days)
                     </label>
@@ -746,7 +746,7 @@ const AdminPlan = () => {
                       disabled={isSaving}
                       className="w-full px-4 py-2.5 bg-gray-50 text-gray-800 rounded-lg border border-gray-200 focus:outline-none focus:border-orange-500 focus:bg-white transition-all disabled:opacity-50"
                     />
-                  </div>
+                  </div> */}
                 </div>
 
                 {/* FEATURES */}
