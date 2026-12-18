@@ -9,6 +9,7 @@ import {
 } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import enquiryApi from '../../services/EnquiryApi';
+import { IndianRupee } from 'lucide-react';
 
 const DEFAULT_PLAN = {
   id: '',
@@ -442,7 +443,7 @@ const AdminPlan = () => {
 
                         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-500 mt-2">
                           <span className="flex items-center gap-1">
-                            <FiDollarSign className="w-3.5 h-3.5 text-green-600" />
+                            {/* <IndianRupee className="w-3.5 h-3.5 text-green-600" /> */}
                             <span className="font-bold text-gray-800 text-base">₹{plan.price.toLocaleString()}</span>
                             {plan.originalPrice > plan.price && (
                               <span className="text-gray-400 line-through text-xs ml-1">
@@ -523,6 +524,7 @@ const AdminPlan = () => {
                         <FiEdit2 className="w-4 h-4" />
                         Edit
                       </button>
+
 
                       <button
                         onClick={() => setDeleteConfirm(plan)}
@@ -658,7 +660,7 @@ const AdminPlan = () => {
                       Selling Price (₹) <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
-                      <FiDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-green-600 w-4 h-4" />
+                      <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 text-green-600 w-4 h-4" />
                       <input
                         type="number"
                         min="0"
@@ -679,7 +681,7 @@ const AdminPlan = () => {
                       Original Price (₹)
                     </label>
                     <div className="relative">
-                      <FiDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+                      <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
                       <input
                         type="number"
                         min="0"
