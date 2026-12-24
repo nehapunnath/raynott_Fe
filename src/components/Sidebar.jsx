@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { Settings } from 'lucide-react';
 import { FaHome, FaUsers, FaSchool, FaChalkboardTeacher, FaCog, FaSignOutAlt, FaGraduationCap } from 'react-icons/fa';
 import { FiCreditCard, FiMessageSquare } from 'react-icons/fi';
 import "tailwindcss";
@@ -48,6 +49,13 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen, activeTab, setActiveTab }) => {
           text="Registered" 
           active={activeTab === 'Registered'} 
           onClick={() => setActiveTab('Registered')}
+          sidebarOpen={sidebarOpen}
+        />
+        <NavItem 
+          icon={<Settings />} 
+          text="Settings" 
+          active={activeTab === 'Settings'} 
+          onClick={() => setActiveTab('Settings')}
           sidebarOpen={sidebarOpen}
         />
         <NavItem 

@@ -19,6 +19,7 @@ import AdminReg from './AdminReg';
 import AdminBookings from './AdminBookings';
 import AdminEnquiries from './AdminEnquiries';
 import AdminPlan from './AdminPlan';
+import AdminSettings from './AdminSettings';
 
 
 
@@ -30,6 +31,8 @@ const AdminDashboard = () => {
     switch (activeTab) {
       case ('Registered'):
         return <AdminReg />;
+        case ('Settings'):
+        return <AdminSettings />;
         case ('Enquiries'):
         return <AdminEnquiries />;
         case ('Plans'):
