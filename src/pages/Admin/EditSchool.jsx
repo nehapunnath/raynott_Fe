@@ -4,13 +4,17 @@ import { FaBookOpen, FaSearch, FaMapMarkerAlt, FaGraduationCap, FaRupeeSign, FaS
 import { IoMdTime } from 'react-icons/io';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { schoolApi } from '../../services/schoolApi';
+import settingsApi from '../../services/SettingsApi';
 import "tailwindcss";
 
 
 const EditSchool = () => {
-    const { id } = useParams(); // Get school ID from URL
-    const navigate = useNavigate(); // For redirecting after successful update
-    const cities = ['Bangalore', 'Hyderabad', 'Mumbai', 'Kolkata', 'Delhi', 'Chennai'];
+    const { id } = useParams();
+    const navigate = useNavigate();
+
+    // Dynamic cities from settings
+    const [cities, setCities] = useState([]);
+    const [citiesLoading, setCitiesLoading] = useState(true);
 
     const [formData, setFormData] = useState({
         name: '',
@@ -55,6 +59,24 @@ const EditSchool = () => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitStatus, setSubmitStatus] = useState({ success: null, message: '' });
 
+    // Fetch visible cities from settings
+    useEffect(() => {
+        const fetchCities = async () => {
+            try {
+                setCitiesLoading(true);
+                const res = await settingsApi.getLocations({ visibleOnly: true });
+                const list = (res.data || []).map(loc => loc.name).filter(Boolean);
+                setCities(list);
+            } catch (err) {
+                console.error('Error fetching cities:', err);
+                setCities([]);
+            } finally {
+                setCitiesLoading(false);
+            }
+        };
+        fetchCities();
+    }, []);
+
     // Fetch school data when component mounts
     useEffect(() => {
         const fetchSchool = async () => {
@@ -64,11 +86,9 @@ const EditSchool = () => {
                 console.log('API Response:', response);
                 
                 if (response.success && response.data) {
-                    // Firebase returns data as an object with school ID as key
                     const schoolData = response.data[id] || response.data;
                     console.log('Processed school data:', schoolData);
                     
-                    // Ensure all fields are properly formatted
                     setFormData({
                         name: schoolData.name || '',
                         typeOfSchool: schoolData.typeOfSchool || '',
@@ -173,7 +193,6 @@ const EditSchool = () => {
     };
 
     const handleSubmit = async () => {
-        // Client-side validation for required fields
         if (!formData.name || !formData.typeOfSchool || !formData.affiliation || !formData.address || !formData.city) {
             setSubmitStatus({ success: false, message: 'Please fill all required fields' });
             return;
@@ -206,7 +225,8 @@ const EditSchool = () => {
 
             if (response.success) {
                 setSubmitStatus({ success: true, message: 'School updated successfully!' });
-                setTimeout(() => navigate('/admin/dashboard'), 2000); 
+                setTimeout(() => navigate('/admin/dashboard'), 2000);
+            } else {
                 setSubmitStatus({ success: false, message: response.message || 'Failed to update school' });
             }
         } catch (error) {
@@ -239,9 +259,13 @@ const EditSchool = () => {
         );
     }
 
+    // Merge existing city into the dropdown if it's not in the fetched list (e.g. it was hidden later)
+    const cityOptions = formData.city && !cities.includes(formData.city)
+        ? [formData.city, ...cities]
+        : cities;
+
     return (
         <div className="min-h-screen w-full bg-gradient-to-b from-orange-50 to-white">
-            {/* Status Message */}
             {submitStatus.message && (
                 <motion.div
                     initial={{ opacity: 0, y: -20 }}
@@ -254,7 +278,6 @@ const EditSchool = () => {
                 </motion.div>
             )}
 
-            {/* Form */}
             <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -449,19 +472,32 @@ const EditSchool = () => {
                                 whileFocus={{ scale: 1.02 }}
                                 required
                             />
-                            <motion.select
-                                name="city"
-                                value={formData.city}
-                                onChange={handleInputChange}
-                                className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
-                                whileFocus={{ scale: 1.02 }}
-                                required
-                            >
-                                <option value="">Select City</option>
-                                {cities.map(city => (
-                                    <option key={city} value={city}>{city}</option>
-                                ))}
-                            </motion.select>
+
+                            {/* City Dropdown — dynamically from settings */}
+                            <div>
+                                <motion.select
+                                    name="city"
+                                    value={formData.city}
+                                    onChange={handleInputChange}
+                                    className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                    whileFocus={{ scale: 1.02 }}
+                                    required
+                                    disabled={citiesLoading}
+                                >
+                                    <option value="">
+                                        {citiesLoading ? 'Loading cities...' : 'Select City *'}
+                                    </option>
+                                    {cityOptions.map(city => (
+                                        <option key={city} value={city}>{city}</option>
+                                    ))}
+                                </motion.select>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    City not listed? Add it in <span className="text-orange-600 hover:text-orange-700 font-medium">
+                                        Settings → Locations
+                                    </span>
+                                </p>
+                            </div>
+
                             <motion.input
                                 type="tel"
                                 name="phone"

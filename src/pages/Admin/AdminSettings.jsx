@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaPlus, FaEdit, FaTrash, FaEye, FaEyeSlash, FaMapMarkerAlt, FaSave, FaTimes } from 'react-icons/fa';
+import settingsApi from '../../services/SettingsApi';
 
 const AdminSettings = () => {
   const [locations, setLocations] = useState([]);
@@ -9,27 +10,27 @@ const AdminSettings = () => {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     fetchLocations();
   }, []);
 
+  // Auto-clear message after 3s
+  useEffect(() => {
+    if (!message.text) return;
+    const t = setTimeout(() => setMessage({ type: '', text: '' }), 3000);
+    return () => clearTimeout(t);
+  }, [message]);
+
   const fetchLocations = async () => {
     try {
       setLoading(true);
-      const res = await fetch('/api/locations', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('adminToken')}` },
-      });
-      const data = await res.json();
-      if (res.ok) setLocations(data.locations || data);
-      else throw new Error();
+      const res = await settingsApi.getAllLocations();
+      setLocations(res.data || []);
     } catch (err) {
-      // Demo fallback
-      setLocations([
-        { _id: '1', name: 'Bangalore', isVisible: true },
-        { _id: '2', name: 'Chennai', isVisible: true },
-        { _id: '3', name: 'Kochi', isVisible: false },
-      ]);
+      console.error('Fetch locations error:', err);
+      setLocations([]);
     } finally {
       setLoading(false);
     }
@@ -50,45 +51,31 @@ const AdminSettings = () => {
       return;
     }
 
+    setSubmitting(true);
     try {
-      const token = localStorage.getItem('adminToken');
-      const url = editingId ? `/api/locations/${editingId}` : '/api/locations';
-      const method = editingId ? 'PUT' : 'POST';
+      const res = editingId
+        ? await settingsApi.updateLocation(editingId, name.trim())
+        : await settingsApi.addLocation(name.trim());
 
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ name: name.trim(), isVisible: true }),
-      });
-
-      if (!res.ok) throw new Error();
-      const saved = await res.json();
-
-      if (editingId) {
-        setLocations((prev) => prev.map((l) => (l._id === editingId ? saved : l)));
-        setMessage({ type: 'success', text: 'Location updated' });
+      if (res.success) {
+        if (editingId) {
+          setLocations((prev) =>
+            prev.map((l) => (l._id === editingId ? { ...l, ...res.data } : l))
+          );
+          setMessage({ type: 'success', text: 'Location updated' });
+        } else {
+          setLocations((prev) => [...prev, res.data]);
+          setMessage({ type: 'success', text: 'Location added' });
+        }
+        resetForm();
       } else {
-        setLocations((prev) => [...prev, saved]);
-        setMessage({ type: 'success', text: 'Location added' });
+        setMessage({ type: 'error', text: res.message || 'Something went wrong' });
       }
-      resetForm();
     } catch (err) {
-      // Optimistic fallback
-      if (editingId) {
-        setLocations((prev) =>
-          prev.map((l) => (l._id === editingId ? { ...l, name: name.trim() } : l))
-        );
-      } else {
-        setLocations((prev) => [
-          ...prev,
-          { _id: Date.now().toString(), name: name.trim(), isVisible: true },
-        ]);
-      }
-      setMessage({ type: 'success', text: editingId ? 'Location updated (local)' : 'Location added (local)' });
-      resetForm();
+      console.error('Submit error:', err);
+      setMessage({ type: 'error', text: 'Failed to save location' });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -101,36 +88,62 @@ const AdminSettings = () => {
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this location?')) return;
+
+    // Optimistic remove
+    const previous = locations;
+    setLocations((prev) => prev.filter((l) => l._id !== id));
+
     try {
-      const res = await fetch(`/api/locations/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${localStorage.getItem('adminToken')}` },
-      });
-      if (!res.ok) throw new Error();
-      setLocations((prev) => prev.filter((l) => l._id !== id));
+      const res = await settingsApi.deleteLocation(id);
+      if (res.success) {
+        setMessage({ type: 'success', text: 'Location deleted' });
+      } else {
+        // Rollback
+        setLocations(previous);
+        setMessage({ type: 'error', text: res.message || 'Delete failed' });
+      }
     } catch (err) {
-      setLocations((prev) => prev.filter((l) => l._id !== id));
+      setLocations(previous);
+      console.error('Delete error:', err);
+      setMessage({ type: 'error', text: 'Delete failed' });
     }
   };
 
   const handleToggleVisibility = async (loc) => {
-    const newVisibility = !loc.isVisible;
-    try {
-      const res = await fetch(`/api/locations/${loc._id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('adminToken')}`,
-        },
-        body: JSON.stringify({ ...loc, isVisible: newVisibility }),
-      });
-      if (!res.ok) throw new Error();
-    } catch (err) {
-      // fallback
-    }
+    const previous = locations;
+    const newVisibility = !(loc.isVisible !== false);
+
+    // Optimistic update
     setLocations((prev) =>
-      prev.map((l) => (l._id === loc._id ? { ...l, isVisible: newVisibility } : l))
+      prev.map((l) =>
+        l._id === loc._id ? { ...l, isVisible: newVisibility } : l
+      )
     );
+
+    try {
+      const res = await settingsApi.toggleLocationVisibility(loc._id);
+      if (res.success) {
+        setLocations((prev) =>
+          prev.map((l) =>
+            l._id === loc._id
+              ? { ...l, isVisible: res.data.isVisible }
+              : l
+          )
+        );
+        setMessage({
+          type: 'success',
+          text: res.message || (newVisibility ? 'Location is now visible' : 'Location hidden'),
+        });
+      } else {
+        // Rollback
+        setLocations(previous);
+        setMessage({ type: 'error', text: res.message || 'Toggle failed' });
+      }
+    } catch (err) {
+      setLocations(previous);
+      console.error('Toggle visibility error:', err);
+      setMessage({ type: 'error', text: 'Toggle failed' });
+    }
   };
 
   return (
@@ -194,21 +207,24 @@ const AdminSettings = () => {
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Bangalore, Chennai, Kochi"
                   autoFocus
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none"
+                  disabled={submitting}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none disabled:bg-gray-100"
                 />
               </div>
 
               <div className="flex gap-3 mt-6">
                 <button
                   type="submit"
-                  className="bg-orange-600 text-white px-5 py-2 rounded-lg hover:bg-orange-700 flex items-center gap-2 transition"
+                  disabled={submitting}
+                  className="bg-orange-600 text-white px-5 py-2 rounded-lg hover:bg-orange-700 flex items-center gap-2 transition disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <FaSave /> {editingId ? 'Update' : 'Save'}
+                  <FaSave /> {submitting ? 'Saving...' : editingId ? 'Update' : 'Save'}
                 </button>
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="bg-gray-200 text-gray-700 px-5 py-2 rounded-lg hover:bg-gray-300 flex items-center gap-2 transition"
+                  disabled={submitting}
+                  className="bg-gray-200 text-gray-700 px-5 py-2 rounded-lg hover:bg-gray-300 flex items-center gap-2 transition disabled:opacity-60"
                 >
                   <FaTimes /> Cancel
                 </button>
@@ -259,7 +275,7 @@ const AdminSettings = () => {
                   >
                     {loc.name}
                   </span>
-                  <span
+                  {/* <span
                     className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                       loc.isVisible !== false
                         ? 'bg-green-100 text-green-700'
@@ -267,7 +283,7 @@ const AdminSettings = () => {
                     }`}
                   >
                     {loc.isVisible !== false ? 'Visible' : 'Hidden'}
-                  </span>
+                  </span> */}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -279,17 +295,18 @@ const AdminSettings = () => {
                     <FaEdit />
                   </button>
 
-                  <button
+                  {/* <button
                     onClick={() => handleToggleVisibility(loc)}
                     title={loc.isVisible !== false ? 'Hide' : 'Show'}
                     className={`p-2 rounded-lg transition ${
                       loc.isVisible !== false
-                        ? 'bg-yellow-50 text-yellow-600 hover:bg-yellow-100'
-                        : 'bg-green-50 text-green-600 hover:bg-green-100'
+                        ? 'bg-green-50 text-green-600 hover:bg-green-100'
+                        : 'bg-yellow-50 text-yellow-600 hover:bg-yellow-100'
+                         
                     }`}
                   >
-                    {loc.isVisible !== false ? <FaEyeSlash /> : <FaEye />}
-                  </button>
+                    {loc.isVisible !== false ? <FaEye /> : <FaEyeSlash />}
+                  </button> */}
 
                   <button
                     onClick={() => handleDelete(loc._id)}

@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FaBookOpen, FaSearch, FaMapMarkerAlt, FaGraduationCap, FaRupeeSign, FaSchool, FaFlask, FaBook, FaRunning, FaTheaterMasks, FaChalkboardTeacher, FaVideo, FaFirstAid, FaWifi, FaLink, FaClipboardList, FaPhone } from 'react-icons/fa';
 import { IoMdTime } from 'react-icons/io';
 import { Link } from 'react-router-dom';
 import { schoolApi } from '../../services/schoolApi';
+import settingsApi from '../../services/SettingsApi';
 import "tailwindcss";
 
 
 const AddSchools = () => {
-    // List of cities for the dropdown
-    const cities = ['Bangalore', 'Hyderabad', 'Mumbai', 'Kolkata', 'Delhi', 'Chennai'];
-    
+    // Dynamic cities list from settings
+    const [cities, setCities] = useState([]);
+    const [citiesLoading, setCitiesLoading] = useState(true);
+
     const [formData, setFormData] = useState({
         name: '',
         typeOfSchool: '',
@@ -52,6 +54,24 @@ const AddSchools = () => {
     const [photoFiles, setPhotoFiles] = useState([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitStatus, setSubmitStatus] = useState({ success: null, message: '' });
+
+    // Fetch visible locations from settings
+    useEffect(() => {
+        const fetchCities = async () => {
+            try {
+                setCitiesLoading(true);
+                const res = await settingsApi.getLocations({ visibleOnly: true });
+                const list = (res.data || []).map(loc => loc.name).filter(Boolean);
+                setCities(list);
+            } catch (err) {
+                console.error('Error fetching cities:', err);
+                setCities([]);
+            } finally {
+                setCitiesLoading(false);
+            }
+        };
+        fetchCities();
+    }, []);
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
@@ -102,12 +122,10 @@ const AddSchools = () => {
     const handleSubmit = async () => {
         setIsSubmitting(true);
         setSubmitStatus({ success: null, message: '' });
-        
+
         try {
-            // Create FormData object
             const submitData = new FormData();
-            
-            // Append all simple fields
+
             const simpleFields = [
                 'name', 'typeOfSchool', 'affiliation', 'grade', 'ageForAdmission',
                 'language', 'establishmentYear', 'totalAnnualFee', 'admissionFee',
@@ -115,52 +133,46 @@ const AddSchools = () => {
                 'phone', 'email', 'website', 'googleMapsEmbedUrl', 'campusSize',
                 'classrooms', 'admissionLink', 'admissionProcess'
             ];
-            
+
             simpleFields.forEach(field => {
                 if (formData[field]) {
                     submitData.append(field, formData[field]);
                 }
             });
-            
-            // Append JSON fields (facilities and socialMedia)
+
             submitData.append('facilities', JSON.stringify(formData.facilities));
             submitData.append('socialMedia', JSON.stringify(formData.socialMedia));
-            
-            // Append infrastructure boolean fields
+
             const infrastructureFields = [
                 'laboratories', 'library', 'playground', 'auditorium',
                 'smartBoards', 'cctv', 'medicalRoom', 'wifi'
             ];
-            
+
             infrastructureFields.forEach(field => {
                 submitData.append(field, formData[field] || 'No');
             });
-            
-            // Debug: Log all form data entries
+
             for (let [key, value] of submitData.entries()) {
                 console.log(key, value);
             }
-            
-            // Append image files
+
             if (schoolImageFile) {
                 submitData.append('schoolImage', schoolImageFile);
             }
-            
+
             if (photoFiles.length > 0) {
                 photoFiles.forEach(file => {
                     submitData.append('photos', file);
                 });
             }
-            
-            // Call the API
+
             const response = await schoolApi.addSchool(submitData);
-            
-            setSubmitStatus({ 
-                success: true, 
-                message: 'School added successfully!' 
+
+            setSubmitStatus({
+                success: true,
+                message: 'School added successfully!'
             });
-            
-            // Reset form after successful submission
+
             setFormData({
                 name: '',
                 typeOfSchool: '',
@@ -199,24 +211,23 @@ const AddSchools = () => {
             });
             setSchoolImageFile(null);
             setPhotoFiles([]);
-            
+
         } catch (error) {
             console.error('Error submitting form:', error);
-            const errorMessage = error.response?.data?.errors?.[0] || 
-                                error.response?.data?.message || 
-                                error.message || 
-                                'Failed to submit school data';
-            
-            setSubmitStatus({ 
-                success: false, 
-                message: errorMessage 
+            const errorMessage = error.response?.data?.errors?.[0] ||
+                error.response?.data?.message ||
+                error.message ||
+                'Failed to submit school data';
+
+            setSubmitStatus({
+                success: false,
+                message: errorMessage
             });
         } finally {
             setIsSubmitting(false);
         }
     };
 
-    // Remove a photo from gallery
     const removePhoto = (index) => {
         setFormData(prev => ({
             ...prev,
@@ -227,20 +238,17 @@ const AddSchools = () => {
 
     return (
         <div className="min-h-screen w-full bg-gradient-to-b from-orange-50 to-white">
-            {/* Status Message */}
             {submitStatus.message && (
-                <motion.div 
+                <motion.div
                     initial={{ opacity: 0, y: -20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${
-                        submitStatus.success ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                    }`}
+                    className={`fixed top-4 right-4 p-4 rounded-lg shadow-lg z-50 ${submitStatus.success ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                        }`}
                 >
                     {submitStatus.message}
                 </motion.div>
             )}
 
-            {/* Form */}
             <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -403,7 +411,7 @@ const AddSchools = () => {
                             <motion.input
                                 type="text"
                                 name="booksUniformsFee"
-                                placeholder="Books & Uniforms Fee (e.e., ₹14,000)"
+                                placeholder="Books & Uniforms Fee (e.g., ₹14,000)"
                                 value={formData.booksUniformsFee}
                                 onChange={handleInputChange}
                                 className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -434,22 +442,34 @@ const AddSchools = () => {
                                 whileFocus={{ scale: 1.02 }}
                                 required
                             />
-                            
-                            {/* City Dropdown */}
-                            <motion.select
-                                name="city"
-                                value={formData.city}
-                                onChange={handleInputChange}
-                                className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
-                                whileFocus={{ scale: 1.02 }}
-                                required
-                            >
-                                <option value="">Select City *</option>
-                                {cities.map(city => (
-                                    <option key={city} value={city}>{city}</option>
-                                ))}
-                            </motion.select>
-                            
+
+                            {/* City Dropdown — dynamically from settings */}
+                            <div>
+                                <motion.select
+                                    name="city"
+                                    value={formData.city}
+                                    onChange={handleInputChange}
+                                    className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
+                                    whileFocus={{ scale: 1.02 }}
+                                    required
+                                    disabled={citiesLoading}
+                                >
+                                    <option value="">
+                                        {citiesLoading ? 'Loading cities...' : 'Select City *'}
+                                    </option>
+                                    {cities.map(city => (
+                                        <option key={city} value={city}>{city}</option>
+                                    ))}
+                                </motion.select>
+                                <p className="text-xs text-gray-500 mt-1">
+                                    City not listed? Add it in <span className="text-orange-600 hover:text-orange-700 font-medium ">
+                                        Settings → Locations
+
+                                    </span>
+
+                                </p>
+                            </div>
+
                             <motion.input
                                 type="tel"
                                 name="phone"
@@ -671,7 +691,7 @@ const AddSchools = () => {
                         <motion.input
                             type="url"
                             name="admissionLink"
-                            placeholder="Admission Link (e.e., https://example.com/admission)"
+                            placeholder="Admission Link (e.g., https://example.com/admission)"
                             value={formData.admissionLink}
                             onChange={handleInputChange}
                             className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -694,9 +714,8 @@ const AddSchools = () => {
                         disabled={isSubmitting}
                         whileHover={{ scale: isSubmitting ? 1 : 1.03, boxShadow: isSubmitting ? 'none' : '0 4px 15px rgba(249, 115, 22, 0.3)' }}
                         whileTap={{ scale: isSubmitting ? 1 : 0.98 }}
-                        className={`w-full bg-gradient-to-r from-orange-500 to-amber-600 text-white py-3 rounded-lg font-bold transition-all shadow-lg ${
-                            isSubmitting ? 'opacity-70 cursor-not-allowed' : 'hover:from-orange-600 hover:to-amber-700'
-                        }`}
+                        className={`w-full bg-gradient-to-r from-orange-500 to-amber-600 text-white py-3 rounded-lg font-bold transition-all shadow-lg ${isSubmitting ? 'opacity-70 cursor-not-allowed' : 'hover:from-orange-600 hover:to-amber-700'
+                            }`}
                     >
                         {isSubmitting ? 'Submitting...' : 'Submit School Details'}
                     </motion.button>
